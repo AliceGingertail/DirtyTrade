@@ -6,11 +6,13 @@
 
 namespace thiefs_road::scene {
 
+class Doors;
+
 inline constexpr Vector3 moon_direction{-1.0F, 0.30F, -0.64F};
-inline constexpr float window_depth = 0.4F;
+inline constexpr float window_depth = exterior_thickness;
 inline constexpr float pane_thickness = 0.04F;
-inline constexpr Vector2 window_half_size{1.21F, 0.595F};
-inline constexpr Vector2 window_dividers{0.075F, 0.065F};
+inline constexpr Vector2 window_half_size{1.25F, 0.84F};
+inline constexpr float window_divider_width = 0.10F;
 
 struct Window {
     Vector3 center;
@@ -20,8 +22,8 @@ struct Window {
 
 inline constexpr std::array windows{
     Window{{-5.6F, 1.68F, -7.0F}, {0, 0, 1}, {1, 0, 0}},
-    Window{{-10.0F, 1.85F, -2.35F}, {1, 0, 0}, {0, 0, 1}},
-    Window{{-10.0F, 1.85F, 10.1F}, {1, 0, 0}, {0, 0, 1}},
+    Window{{-10.0F, 1.72F, -2.35F}, {1, 0, 0}, {0, 0, 1}},
+    Window{{-10.0F, 1.72F, 10.1F}, {1, 0, 0}, {0, 0, 1}},
 };
 
 [[nodiscard]] constexpr Vector3 window_point(const Window& window, float across, float up, float depth) {
@@ -43,7 +45,7 @@ struct LocalLight {
 
 inline constexpr LocalLight floor_lamp{{-2.6F, 1.88F, -3.25F}, {1.0F, 0.68F, 0.38F}, 6.4F, 3.2F};
 inline constexpr LocalLight desk_lamp{{3.9F, 1.57F, -5.04F}, {1.0F, 0.74F, 0.44F}, 5.3F, 3.5F};
-inline constexpr Vector3 bedside_lamp_local{7.95F, 1.49F, 1.24F};
+inline constexpr Vector3 bedside_lamp_local{8.30F, 1.49F, 1.24F};
 inline constexpr Vector3 kitchen_lamp_local{5.20F, 2.30F, 2.55F};
 inline constexpr LocalLight bedside_lamp{
     place(bedside_lamp_local, bedroom_origin), {1.0F, 0.63F, 0.44F}, 7.0F, 4.1F,
@@ -59,6 +61,6 @@ inline constexpr std::array local_lights{floor_lamp, desk_lamp, bedside_lamp, ki
 
 enum class Exposure { shadow, visible };
 
-[[nodiscard]] Exposure exposure_at(Vector3 feet);
+[[nodiscard]] Exposure exposure_at(Vector3 feet, const Doors& doors);
 
 }  // namespace thiefs_road::scene

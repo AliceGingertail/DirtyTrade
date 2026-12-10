@@ -1,14 +1,17 @@
 #include "scene.hpp"
 #include "draw_primitives.hpp"
 #include "entities/player.hpp"
+#include "entities/doors.hpp"
 #include "furnitures/furniture.hpp"
 #include "room_lights.hpp"
+#include "yard.hpp"
 
 #include <raymath.h>
 #include <rlgl.h>
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 
 namespace thiefs_road::scene {
 namespace {
@@ -17,7 +20,6 @@ using render::box;
 using render::slab;
 
 constexpr Color walnut{124, 84, 66, 255};
-constexpr Color dark_wood{79, 58, 55, 255};
 constexpr Color brass{224, 172, 100, 255};
 constexpr Color wall{81, 102, 117, 255};
 constexpr Color base{38, 48, 65, 255};
@@ -95,18 +97,23 @@ void draw_window_wall(const Window& window, float left, float right, DrawPass pa
 
     const float width = 2 * window_half_size.x;
     const float height = 2 * window_half_size.y;
+    constexpr Color frame{91, 108, 121, 255};
+    constexpr Color glass{86, 145, 193, 255};
     if (pass == DrawPass::color) {
-        piece(0, window.center.y, -window_depth / 2, {width, height, pane_thickness},
-              {86, 145, 193, 255});
+        for (float side : {-1.0F, 1.0F}) {
+            piece(side * (window_half_size.x / 2 + window_divider_width / 4),
+                  window.center.y, -window_depth / 2,
+                  {window_half_size.x - window_divider_width / 2, height, pane_thickness}, glass);
+        }
+        piece(0.13F, window.center.y - 0.12F, 0.14F, {0.05F, 0.17F, 0.06F}, brass);
     }
     for (float side : {-1.0F, 1.0F}) {
         piece(side * window_half_size.x, window.center.y, 0.05F,
-              {0.11F, height + 0.17F, 0.15F}, base);
+              {0.11F, height + 0.14F, 0.15F}, frame);
         piece(0, window.center.y + side * window_half_size.y, 0.05F,
-              {width + 0.13F, 0.11F, 0.15F}, base);
+              {width + 0.13F, 0.11F, 0.15F}, frame);
     }
-    piece(0, window.center.y, 0.05F, {window_dividers.x, height, 0.11F}, base);
-    piece(0, window.center.y, 0.05F, {width, window_dividers.y, 0.11F}, base);
+    piece(0, window.center.y, 0.05F, {window_divider_width, height, 0.11F}, frame);
     piece(0, sill - 0.05F, 0.16F, {width + 0.28F, 0.09F, 0.35F}, {115, 139, 151, 255});
 }
 
@@ -146,15 +153,15 @@ void draw_walls(DrawPass pass, Vector3 feet, Vector3 toward_camera, bool translu
         });
     };
 
-    draw_group({-half_width, -half_depth - window_depth, 2 * half_width, window_depth},
-               [&](float opacity) {
-        draw_window_wall(windows[0], -half_width - window_depth, half_width + window_depth,
-                         pass, opacity);
-        slab({-half_width, -half_depth, 2 * half_width, 0.10F}, 0, 0.23F, Fade(base, opacity));
-        box({0, 1.2F, -6.94F}, {1.8F, 2.4F, 0.15F}, Fade(dark_wood, opacity));
-        box({0, 1.2F, -6.85F}, {1.48F, 2.17F, 0.08F}, Fade(walnut, opacity));
-        box({0.52F, 1.02F, -6.76F}, {0.24F, 0.08F, 0.13F}, Fade(brass, opacity));
+    constexpr Rectangle rear_left{-half_width - window_depth, -half_depth - window_depth,
+                                   half_width + window_depth - entry_door_half_width, window_depth};
+    draw_group(rear_left, [&](float opacity) {
+        draw_window_wall(windows[0], rear_left.x, -entry_door_half_width, pass, opacity);
+        slab({-half_width, -half_depth, half_width - entry_door_half_width, 0.10F},
+             0, 0.23F, Fade(base, opacity));
     });
+    solid_wall({entry_door_half_width, -half_depth - window_depth,
+                half_width + window_depth - entry_door_half_width, window_depth});
     draw_group({-half_width - window_depth, -half_depth, window_depth, 2 * half_depth},
                [&](float opacity) {
         draw_window_wall(windows[1], -half_depth, half_depth, pass, opacity);
@@ -168,15 +175,13 @@ void draw_walls(DrawPass pass, Vector3 feet, Vector3 toward_camera, bool translu
     for (const auto& partition : partitions) {
         solid_wall(partition);
     }
-    for (float door : door_centers) {
-        const Rectangle opening{door - door_half_width, half_depth,
-                                2 * door_half_width, partition_thickness};
+    for (const Rectangle opening : openings) {
         draw_group(opening, [&](float opacity) {
             slab(opening, door_height, partition_height - door_height, Fade(wall, opacity));
         }, door_height, partition_height);
-        for (float side : {-1.0F, 1.0F}) {
-            const Rectangle jamb{door + side * (door_half_width + 0.08F) - 0.08F,
-                                 half_depth - 0.04F, 0.16F, partition_thickness + 0.08F};
+        for (float side : {opening.x, opening.x + opening.width}) {
+            const float outside = side == opening.x ? -0.16F : 0.0F;
+            const Rectangle jamb{side + outside, opening.y - 0.04F, 0.16F, opening.height + 0.08F};
             draw_group(jamb, [&](float opacity) {
                 slab(jamb, 0, door_height, Fade(walnut, opacity));
             }, 0, door_height);
@@ -195,14 +200,18 @@ void draw_walls(DrawPass pass, Vector3 feet, Vector3 toward_camera, bool translu
 }  // namespace
 
 bool can_stand(Vector3 feet) {
-    if (feet.x < -half_width + player_radius || feet.x > half_width - player_radius ||
-        feet.z < -half_depth + player_radius || feet.z > front_edge - player_radius) {
+    constexpr float fence_clearance = yard_fence_thickness + player_radius;
+    if (std::abs(feet.x) > yard_half_width - fence_clearance ||
+        feet.z < yard_back + fence_clearance || feet.z > yard_front - fence_clearance) {
         return false;
     }
     const Vector2 position{feet.x, feet.z};
-    return !std::ranges::any_of(partitions, [&](Rectangle partition) {
-        return CheckCollisionCircleRec(position, player_radius, partition);
-    }) && !Furniture::blocks(position, player_radius);
+    const auto touches = [position](Rectangle wall) {
+        return CheckCollisionCircleRec(position, player_radius, wall);
+    };
+    return !std::ranges::any_of(exterior_walls, touches) &&
+           !std::ranges::any_of(partitions, touches) &&
+           !Furniture::blocks(position, player_radius) && !yard::blocks(position);
 }
 
 bool walls_block_light(Vector3 point, Vector3 source) {
@@ -217,21 +226,28 @@ bool walls_block_light(Vector3 point, Vector3 source) {
         const RayCollision hit = GetRayCollisionBox(ray, bounds);
         return hit.hit && hit.distance < distance;
     };
-    return std::ranges::any_of(partitions, [&](Rectangle partition) {
+    const bool crosses_exterior = is_outdoors(point) != is_outdoors(source);
+    return (crosses_exterior && std::ranges::any_of(exterior_walls, [&](Rectangle wall) {
+        return intersects(wall, 0);
+    })) || std::ranges::any_of(partitions, [&](Rectangle partition) {
         return intersects(partition, 0);
-    }) || std::ranges::any_of(door_centers, [&](float door) {
-        return intersects({door - door_half_width, half_depth, 2 * door_half_width, partition_thickness},
-                          door_height);
+    }) || std::ranges::any_of(openings, [&](Rectangle opening) {
+        return intersects(opening, door_height);
     });
 }
 
-void draw(Camera3D camera, Vector3 player_feet, float player_heading, DrawPass pass) {
+void draw(Camera3D camera, Vector3 player_feet, float player_heading, const Doors& doors, DrawPass pass) {
     const Vector3 toward_camera = Vector3Normalize(Vector3Subtract(camera.position, camera.target));
     if (pass == DrawPass::color) {
         draw_floor();
+    } else {
+        // The invisible roof shades the yard without obstructing the overhead view.
+        slab(house_footprint, partition_height, 0.06F, base);
     }
+    yard::draw(pass == DrawPass::color);
     draw_walls(pass, player_feet, toward_camera, false);
     Furniture::draw();
+    doors.draw();
     Player::draw(player_feet, player_heading);
 
     if (pass == DrawPass::color) {

@@ -42,6 +42,7 @@ void Game::frame() {
             menu_.reset_focus();
         } else {
             const float elapsed = std::min(GetFrameTime(), 0.05F);
+            doors_.update(player_, elapsed);
             update(elapsed);
             constexpr float follow_rate = 7.0F;
             follow_player(1.0F - std::exp(-follow_rate * elapsed));
@@ -78,11 +79,11 @@ void Game::update(float elapsed) {
 
     // Resolve each axis separately so the player can slide along edges.
     const Vector3 along_x{player_.x + step.x, player_.y, player_.z};
-    if (scene::can_stand(along_x)) {
+    if (scene::can_stand(along_x) && !doors_.blocks(along_x)) {
         player_.x = along_x.x;
     }
     const Vector3 along_z{player_.x, player_.y, player_.z + step.z};
-    if (scene::can_stand(along_z)) {
+    if (scene::can_stand(along_z) && !doors_.blocks(along_z)) {
         player_.z = along_z.z;
     }
 }
@@ -106,15 +107,15 @@ void Game::draw() const {
 
 void Game::draw_game() const {
     if (settings_.lighting && lighting_) {
-        lighting_->draw(camera_, player_, heading_);
+        lighting_->draw(camera_, player_, heading_, doors_);
     } else {
         BeginMode3D(camera_);
-        scene::draw(camera_, player_, heading_);
+        scene::draw(camera_, player_, heading_, doors_);
         EndMode3D();
     }
 
     DrawText("THIEF'S ROAD", 24, 22, 24, RAYWHITE);
-    const bool visible = scene::exposure_at(player_) == scene::Exposure::visible;
+    const bool visible = scene::exposure_at(player_, doors_) == scene::Exposure::visible;
     const Color status_color = visible ? Color{255, 201, 111, 255} : Color{154, 185, 218, 255};
     const int status_left = GetScreenWidth() - 172;
     DrawRectangle(status_left, 17, 148, 32, {20, 29, 42, 255});

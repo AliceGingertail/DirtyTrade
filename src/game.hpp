@@ -2,6 +2,7 @@
 
 #include "menu.hpp"
 #include "lighting.hpp"
+#include "entities/doors.hpp"
 
 #include <raylib.h>
 
@@ -28,6 +29,7 @@ private:
 
     Menu menu_;
     Settings settings_;
+    scene::Doors doors_;
     std::optional<render::Lighting> lighting_;
     bool playing_{false};
     bool has_started_{false};

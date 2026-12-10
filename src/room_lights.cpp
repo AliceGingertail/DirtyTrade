@@ -1,5 +1,6 @@
 #include "room_lights.hpp"
 #include "furnitures/furniture.hpp"
+#include "entities/doors.hpp"
 #include "scene.hpp"
 
 #include <raymath.h>
@@ -8,15 +9,16 @@
 #include <cmath>
 
 namespace thiefs_road::scene {
+
 namespace {
 
-float electric_light_at(Vector3 position) {
+float electric_light_at(Vector3 position, const Doors& doors) {
     float exposure = 0.0F;
     for (std::size_t i = 0; i < local_lights.size(); ++i) {
         const auto& light = local_lights[i];
         const float distance_squared = Vector3DistanceSqr(position, light.position);
         if (distance_squared >= light.radius * light.radius ||
-            walls_block_light(position, light.position) ||
+            walls_block_light(position, light.position) || doors.blocks_light(position, light.position) ||
             (i < shadow_lamps.size() && Furniture::blocks_light(position, light.position))) {
             continue;
         }
@@ -36,7 +38,7 @@ bool inside_aperture(const Window& window, Vector3 opening, float margin) {
            std::abs(relative.y) < window_half_size.y - margin;
 }
 
-bool through_window(const Window& window, Vector3 position) {
+bool through_window(const Window& window, Vector3 position, const Doors& doors) {
     const float approach = Vector3DotProduct(moon_direction, window.inward);
     const float distance_to_wall = Vector3DotProduct(Vector3Subtract(window.center, position),
                                                     window.inward) / approach;
@@ -54,17 +56,25 @@ bool through_window(const Window& window, Vector3 position) {
 
     const Vector3 frame = Vector3Subtract(
         Vector3Add(opening, Vector3Scale(moon_direction, 0.05F / approach)), window.center);
-    if (std::abs(Vector3DotProduct(frame, window.across)) <= window_dividers.x / 2 ||
-        std::abs(frame.y) <= window_dividers.y / 2) {
+    if (std::abs(Vector3DotProduct(frame, window.across)) <= window_divider_width / 2) {
         return false;
     }
 
-    return !walls_block_light(position, opening) && !Furniture::blocks_light(position, opening);
+    return !walls_block_light(position, opening) && !doors.blocks_light(position, opening) &&
+           !Furniture::blocks_light(position, opening);
 }
 
-bool moonlight_at(Vector3 position) {
-    return std::ranges::any_of(windows, [position](const Window& window) {
-        return through_window(window, position);
+bool moonlight_at(Vector3 position, const Doors& doors) {
+    if (is_outdoors(position)) {
+        constexpr BoundingBox house{
+            {house_footprint.x, 0, house_footprint.y},
+            {house_footprint.x + house_footprint.width, partition_height + 0.06F,
+             house_footprint.y + house_footprint.height},
+        };
+        return !GetRayCollisionBox({position, Vector3Normalize(moon_direction)}, house).hit;
+    }
+    return std::ranges::any_of(windows, [&](const Window& window) {
+        return through_window(window, position, doors);
     });
 }
 
@@ -84,13 +94,13 @@ Vector3 pane_ray_offset(const Window& window) {
                         pane_thickness);
 }
 
-Exposure exposure_at(Vector3 feet) {
+Exposure exposure_at(Vector3 feet, const Doors& doors) {
     const Vector3 waist{feet.x, feet.y + 0.70F, feet.z};
     const Vector3 shoulders{feet.x, feet.y + 1.33F, feet.z};
     constexpr float visibility_threshold = 0.40F;
-    if (electric_light_at(waist) >= visibility_threshold ||
-        electric_light_at(shoulders) >= visibility_threshold ||
-        moonlight_at(waist) || moonlight_at(shoulders)) {
+    if (electric_light_at(waist, doors) >= visibility_threshold ||
+        electric_light_at(shoulders, doors) >= visibility_threshold ||
+        moonlight_at(waist, doors) || moonlight_at(shoulders, doors)) {
         return Exposure::visible;
     }
     return Exposure::shadow;

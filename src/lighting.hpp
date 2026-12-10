@@ -3,6 +3,11 @@
 #include <raylib.h>
 
 #include <array>
+#include <cstddef>
+
+namespace thiefs_road::scene {
+class Doors;
+}
 
 namespace thiefs_road::render {
 
@@ -15,7 +20,7 @@ public:
     Lighting& operator=(const Lighting&) = delete;
 
     [[nodiscard]] bool ready() const;
-    void draw(Camera3D camera, Vector3 feet, float heading) const;
+    void draw(Camera3D camera, Vector3 feet, float heading, const scene::Doors& doors) const;
 
 private:
     struct LampShadow {
@@ -23,12 +28,14 @@ private:
         int matrix_location{-1};
         Vector3 last_feet{};
         float last_heading{};
+        std::size_t door_revision{};
         bool rendered{};
         bool player_in_range{};
     };
 
     [[nodiscard]] Matrix draw_shadow_map(RenderTexture2D target, Camera3D camera,
-                                         Matrix projection, Vector3 feet, float heading) const;
+                                         Matrix projection, Vector3 feet, float heading,
+                                         const scene::Doors& doors) const;
 
     Shader depth_{};
     Shader lit_{};

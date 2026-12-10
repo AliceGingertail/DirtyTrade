@@ -30,8 +30,8 @@ constexpr Rectangle computer_desk{3.8F, scene::computer_desk_front, 3.8F,
 constexpr Rectangle chair{4.8F, -3.1F, 1.2F, 1.25F};
 constexpr Rectangle shelves{-9.65F, 1.7F, 1.3F, 4.3F};
 constexpr Rectangle chest{6.5F, 1.1F, 2.1F, 1.55F};
-constexpr Rectangle bed{4.9F, 0.48F, 2.45F, 3.46F};
-constexpr Rectangle nightstand{7.48F, 0.65F, 1.03F, 1.18F};
+constexpr Rectangle bed{5.25F, 0.48F, 2.45F, 3.46F};
+constexpr Rectangle nightstand{7.83F, 0.65F, 1.03F, 1.18F};
 constexpr Rectangle wardrobe{1.0F, 0.43F, 2.85F, 1.18F};
 constexpr Rectangle kitchen_counter{4.55F, 0.43F, 4.13F, 1.28F};
 constexpr Rectangle fridge{7.38F, 4.80F, 1.35F, 1.72F};
@@ -101,13 +101,13 @@ void draw_bedroom() {
     slab({bed.x + 0.05F, bed.y + 1.01F, bed.width - 0.10F, 2.39F}, 0.80F, 0.14F, duvet);
     slab({bed.x + 0.05F, bed.y + 2.78F, bed.width - 0.10F, 0.58F}, 0.94F, 0.04F,
          {159, 116, 135, 255});
-    for (float x : {5.56F, 6.69F}) {
+    for (float x : {5.91F, 7.04F}) {
         box({x, 0.89F, 1.09F}, {0.92F, 0.18F, 0.62F}, linen);
     }
 
     slab(nightstand, 0.12F, 0.86F, walnut);
-    box({8.0F, 0.64F, 1.86F}, {0.77F, 0.38F, 0.06F}, dark_wood);
-    box({8.0F, 0.66F, 1.90F}, {0.23F, 0.06F, 0.07F}, brass);
+    box({8.35F, 0.64F, 1.86F}, {0.77F, 0.38F, 0.06F}, dark_wood);
+    box({8.35F, 0.66F, 1.90F}, {0.23F, 0.06F, 0.07F}, brass);
     const Vector3 lamp = scene::bedside_lamp_local;
     DrawCylinder({lamp.x, 0.98F, lamp.z}, 0.21F, 0.24F, 0.09F, 16, dark_wood);
     DrawCylinder({lamp.x, 1.04F, lamp.z}, 0.045F, 0.055F, 0.49F, 16, brass);

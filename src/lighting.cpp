@@ -1,4 +1,5 @@
 #include "lighting.hpp"
+#include "entities/doors.hpp"
 #include "room_lights.hpp"
 #include "scene.hpp"
 
@@ -99,6 +100,7 @@ uniform mat4 kitchenLampViewProjection;
 uniform sampler2D bedsideLampShadow;
 uniform sampler2D kitchenLampShadow;
 uniform float lampShadowTexel;
+uniform vec4 houseBounds;
 
 float windowTransmission() {
     float transmission = 0.0;
@@ -147,11 +149,13 @@ void main() {
     float diffuse = max(dot(normal, lightDirection), 0.0);
     vec3 ambient = vec3(0.31, 0.36, 0.50);
     vec3 moonlight = vec3(0.0);
-    float throughWindow = windowTransmission();
-    if (diffuse > 0.0 && throughWindow > 0.0) {
+    bool outside = any(lessThanEqual(worldPosition.xz, houseBounds.xy)) ||
+                   any(greaterThanEqual(worldPosition.xz, houseBounds.zw));
+    float transmission = outside ? 1.0 : windowTransmission();
+    if (diffuse > 0.0 && transmission > 0.0) {
         float bias = 0.0015 + 0.0030 * (1.0 - diffuse);
         float lit = visibility(shadowMap, lightViewProjection, worldPosition, shadowTexel, bias);
-        moonlight = vec3(1.50, 1.82, 2.30) * diffuse * throughWindow * lit;
+        moonlight = vec3(1.50, 1.82, 2.30) * diffuse * transmission * lit;
     }
 
     vec3 electric = vec3(0.0);
@@ -332,6 +336,9 @@ Lighting::Lighting() {
     SetShaderValue(lit_, GetShaderLocation(lit_, "shadowMap"), &shadow_unit, SHADER_UNIFORM_INT);
     SetShaderValue(lit_, GetShaderLocation(lit_, "windowHalfSize"), &scene::window_half_size, SHADER_UNIFORM_VEC2);
     SetShaderValue(lit_, GetShaderLocation(lit_, "windowDepth"), &scene::window_depth, SHADER_UNIFORM_FLOAT);
+    constexpr auto house = scene::house_footprint;
+    constexpr Vector4 house_bounds{house.x, house.y, house.x + house.width, house.y + house.height};
+    SetShaderValue(lit_, GetShaderLocation(lit_, "houseBounds"), &house_bounds, SHADER_UNIFORM_VEC4);
     SetShaderValueV(lit_, GetShaderLocation(lit_, "paneOffset[0]"), pane_offsets.data(),
                     SHADER_UNIFORM_VEC2, static_cast<int>(pane_offsets.size()));
     SetShaderValueV(lit_, GetShaderLocation(lit_, "windowOrigin[0]"), window_origins.data(),
@@ -374,22 +381,22 @@ bool Lighting::ready() const {
 }
 
 Matrix Lighting::draw_shadow_map(RenderTexture2D target, Camera3D camera, Matrix projection,
-                                 Vector3 feet, float heading) const {
+                                 Vector3 feet, float heading, const scene::Doors& doors) const {
     BeginTextureMode(target);
     ClearBackground(WHITE);
     BeginMode3D(camera);
     rlSetMatrixProjection(projection);
     const Matrix view_projection = MatrixMultiply(rlGetMatrixModelview(), projection);
     BeginShaderMode(depth_);
-    scene::draw(camera, feet, heading, scene::DrawPass::shadows);
+    scene::draw(camera, feet, heading, doors, scene::DrawPass::shadows);
     EndShaderMode();
     EndMode3D();
     EndTextureMode();
     return view_projection;
 }
 
-void Lighting::draw(Camera3D camera, Vector3 feet, float heading) const {
-    constexpr Vector3 moon_focus{0, 0, (scene::front_edge - scene::half_depth) / 2};
+void Lighting::draw(Camera3D camera, Vector3 feet, float heading, const scene::Doors& doors) const {
+    constexpr Vector3 moon_focus{0, 0, (scene::yard_front + scene::yard_back) / 2};
     const Camera3D light_camera{
         .position = Vector3Add(moon_focus, Vector3Scale(Vector3Normalize(scene::moon_direction), 27.0F)),
         .target = moon_focus,
@@ -397,19 +404,20 @@ void Lighting::draw(Camera3D camera, Vector3 feet, float heading) const {
         .fovy = 30.0F,
         .projection = CAMERA_ORTHOGRAPHIC,
     };
-    constexpr double extent = 16.0;
+    constexpr double extent = 22.5;
     const Matrix light_projection = MatrixOrtho(-extent, extent, -extent, extent, 0.1, 50.0);
-    const Matrix light_vp = draw_shadow_map(shadow_map_, light_camera, light_projection, feet, heading);
+    const Matrix light_vp = draw_shadow_map(shadow_map_, light_camera, light_projection, feet, heading, doors);
 
     for (std::size_t i = 0; i < lamp_shadows_.size(); ++i) {
         const auto& lamp = scene::shadow_lamps[i];
         auto& shadow = lamp_shadows_[i];
-        // The player is the only moving caster. Leave a margin for the model's height.
+        // A player outside the lamp radius cannot cast into its lit area. Allow for the model height.
         const float reach = lamp.radius + 2.0F;
         const bool in_range = Vector3DistanceSqr(feet, lamp.position) <= reach * reach;
         const bool changed = Vector3DistanceSqr(feet, shadow.last_feet) > 0.0F ||
                              heading != shadow.last_heading;
-        if (shadow.rendered && in_range == shadow.player_in_range && (!in_range || !changed)) {
+        if (shadow.rendered && shadow.door_revision == doors.revision() &&
+            in_range == shadow.player_in_range && (!in_range || !changed)) {
             continue;
         }
         const Camera3D lamp_camera{
@@ -420,10 +428,11 @@ void Lighting::draw(Camera3D camera, Vector3 feet, float heading) const {
             .projection = CAMERA_PERSPECTIVE,
         };
         const Matrix lamp_projection = MatrixPerspective(lamp_camera.fovy * DEG2RAD, 1.0, 0.12, lamp.radius);
-        const Matrix lamp_vp = draw_shadow_map(shadow.map, lamp_camera, lamp_projection, feet, heading);
+        const Matrix lamp_vp = draw_shadow_map(shadow.map, lamp_camera, lamp_projection, feet, heading, doors);
         SetShaderValueMatrix(lit_, shadow.matrix_location, lamp_vp);
         shadow.last_feet = feet;
         shadow.last_heading = heading;
+        shadow.door_revision = doors.revision();
         shadow.rendered = true;
         shadow.player_in_range = in_range;
     }
@@ -440,7 +449,7 @@ void Lighting::draw(Camera3D camera, Vector3 feet, float heading) const {
 
     BeginMode3D(camera);
     BeginShaderMode(lit_);
-    scene::draw(camera, feet, heading);
+    scene::draw(camera, feet, heading, doors);
     EndShaderMode();
 
     BeginBlendMode(BLEND_ADDITIVE);
