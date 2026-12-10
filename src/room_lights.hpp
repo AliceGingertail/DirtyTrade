@@ -54,10 +54,7 @@ inline constexpr LocalLight kitchen_lamp{
     place(kitchen_lamp_local, kitchen_origin), {0.84F, 0.95F, 1.0F}, 7.0F, 4.5F,
 };
 inline constexpr std::array shadow_lamps{floor_lamp, desk_lamp, bedside_lamp, kitchen_lamp};
-inline constexpr float computer_desk_front = 5.35F;
-inline constexpr LocalLight monitor{{5.5F, 1.77F, computer_desk_front + 1.27F}, {0.35F, 0.76F, 1.0F},
-                                    3.9F, 2.6F, {0, 0, -1}};
-inline constexpr std::array local_lights{floor_lamp, desk_lamp, bedside_lamp, kitchen_lamp, monitor};
+extern const std::array<LocalLight, shadow_lamps.size() + 1> local_lights;
 
 enum class Exposure { shadow, visible };
 

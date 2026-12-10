@@ -28,6 +28,7 @@ add_executable(thiefs-road
     src/draw_primitives.cpp
     src/entities/player.cpp
     src/entities/doors.cpp
+    src/furnitures/computer_desk.cpp
     src/furnitures/furniture.cpp
 )
 set_target_properties(thiefs-road PROPERTIES

@@ -10,6 +10,10 @@
 
 namespace thiefs_road::scene {
 
+const std::array<LocalLight, shadow_lamps.size() + 1> local_lights{
+    floor_lamp, desk_lamp, bedside_lamp, kitchen_lamp, computer_desk.monitor_light(),
+};
+
 namespace {
 
 float electric_light_at(Vector3 position, const Doors& doors) {

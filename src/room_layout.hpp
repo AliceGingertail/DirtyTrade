@@ -1,6 +1,6 @@
 #pragma once
 
-#include <raylib.h>
+#include "furnitures/computer_desk.hpp"
 
 #include <array>
 
@@ -14,6 +14,9 @@ inline constexpr float yard_half_width = 15.0F;
 inline constexpr float yard_front = 19.5F;
 inline constexpr float yard_fence_thickness = 0.13F;
 inline constexpr float player_radius = 0.32F;
+
+// The desk pivots around the middle of its back edge, flush with the wall.
+inline constexpr ComputerDesk computer_desk{{5.70F, 0, half_depth}, 0.0F};
 
 inline constexpr Vector2 bedroom_origin{-half_width, half_depth};
 inline constexpr Vector2 kitchen_origin{0, half_depth};
