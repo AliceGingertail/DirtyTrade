@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Thief's Road</title>
+  <style>
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #0c1016; }
+    canvas { display: block; width: min(100vw, 160vh, 960px); height: auto; border: 0; outline: none; }
+  </style>
+</head>
+<body>
+  <canvas id="canvas" width="960" height="600" tabindex="0" aria-label="Thief’s Road game"></canvas>
+  <script>
+    const canvas = document.getElementById('canvas');
+    canvas.addEventListener('keydown', (event) => {
+      if (event.key === 'Tab' || event.code === 'Space') event.preventDefault();
+    });
+    canvas.focus();
+    var Module = { canvas };
+  </script>
+  {{{ SCRIPT }}}
+</body>
+</html>
