@@ -59,24 +59,46 @@ void Game::frame() {
 }
 
 void Game::update(float elapsed) {
-    constexpr float speed = 5.0F;
-    const Vector3 input{
-        static_cast<float>(IsKeyDown(KEY_D)) - static_cast<float>(IsKeyDown(KEY_A)),
-        0.0F,
-        static_cast<float>(IsKeyDown(KEY_S)) - static_cast<float>(IsKeyDown(KEY_W)),
-    };
+    if (roll_remaining_ <= 0.0F) {
+        const Vector2 input{
+            static_cast<float>(IsKeyDown(KEY_D)) - static_cast<float>(IsKeyDown(KEY_A)),
+            static_cast<float>(IsKeyDown(KEY_S)) - static_cast<float>(IsKeyDown(KEY_W)),
+        };
+        const bool moving = input.x != 0.0F || input.y != 0.0F;
+        Vector3 direction{};
+        if (moving) {
+            const Vector3 down = Vector3Normalize({camera_offset.x, 0.0F, camera_offset.z});
+            const Vector3 right{down.z, 0.0F, -down.x};
+            direction = Vector3Normalize(
+                Vector3Add(Vector3Scale(right, input.x), Vector3Scale(down, input.y)));
+            heading_ = std::atan2(direction.x, direction.z) * RAD2DEG;
+        }
 
-    if (input.x == 0.0F && input.z == 0.0F) {
-        return;
+        if (!IsKeyPressed(KEY_SPACE)) {
+            constexpr float walk_speed = 5.0F;
+            if (moving) {
+                move(Vector3Scale(direction, walk_speed * elapsed));
+            }
+            return;
+        }
+        roll_remaining_ = roll_duration;
     }
 
-    const Vector3 down = Vector3Normalize({camera_offset.x, 0.0F, camera_offset.z});
-    const Vector3 right{down.z, 0.0F, -down.x};
-    const Vector3 direction = Vector3Normalize(
-        Vector3Add(Vector3Scale(right, input.x), Vector3Scale(down, input.z)));
-    heading_ = std::atan2(direction.x, direction.z) * RAD2DEG;
-    const Vector3 step = Vector3Scale(direction, speed * elapsed);
+    constexpr float roll_speed = 10.0F;
+    const float roll_elapsed = std::min(elapsed, roll_remaining_);
+    const float heading = heading_ * DEG2RAD;
+    const Vector3 direction{std::sin(heading), 0.0F, std::cos(heading)};
+    // Sample the collision path at intervals shorter than the player radius.
+    const float distance = roll_speed * roll_elapsed;
+    const int steps = std::max(1, static_cast<int>(std::ceil(distance / (scene::player_radius / 2))));
+    const Vector3 step = Vector3Scale(direction, distance / steps);
+    for (int i = 0; i < steps; ++i) {
+        move(step);
+    }
+    roll_remaining_ -= roll_elapsed;
+}
 
+void Game::move(Vector3 step) {
     // Resolve each axis separately so the player can slide along edges.
     const Vector3 along_x{player_.x + step.x, player_.y, player_.z};
     if (scene::can_stand(along_x) && !doors_.blocks(along_x)) {
@@ -106,23 +128,33 @@ void Game::draw() const {
 }
 
 void Game::draw_game() const {
+    PlayerPose pose{player_, heading_};
+    if (roll_remaining_ > 0.0F) {
+        pose.roll_progress = 1.0F - roll_remaining_ / roll_duration;
+    }
     if (settings_.lighting && lighting_) {
-        lighting_->draw(camera_, player_, heading_, doors_);
+        lighting_->draw(camera_, pose, doors_);
     } else {
         BeginMode3D(camera_);
-        scene::draw(camera_, player_, heading_, doors_);
+        scene::draw(camera_, pose, doors_);
         EndMode3D();
     }
 
     DrawText("THIEF'S ROAD", 24, 22, 24, RAYWHITE);
-    const bool visible = scene::exposure_at(player_, doors_) == scene::Exposure::visible;
-    const Color status_color = visible ? Color{255, 201, 111, 255} : Color{154, 185, 218, 255};
+    const auto exposure = scene::exposure_at(pose, doors_);
+    const bool visible = exposure == scene::Exposure::visible;
+    const char* status = exposure == scene::Exposure::hidden ? "HIDDEN" :
+                         visible ? "VISIBLE" : "IN SHADOW";
+    Color status_color = visible ? Color{255, 201, 111, 255} : Color{154, 185, 218, 255};
+    if (exposure == scene::Exposure::hidden) {
+        status_color = {103, 226, 195, 255};
+    }
     const int status_left = GetScreenWidth() - 172;
     DrawRectangle(status_left, 17, 148, 32, {20, 29, 42, 255});
     DrawCircle(status_left + 15, 33, 4.0F, status_color);
-    DrawText(visible ? "VISIBLE" : "IN SHADOW", status_left + 27, 25, 16, status_color);
+    DrawText(status, status_left + 27, 25, 16, status_color);
     if (settings_.show_controls) {
-        DrawText("WASD  Move   /   ESC  Menu", 24, GetScreenHeight() - 34, 16, LIGHTGRAY);
+        DrawText("WASD  Move   /   SPACE  Roll   /   ESC  Menu", 24, GetScreenHeight() - 34, 16, LIGHTGRAY);
     }
 }
 

@@ -1,6 +1,5 @@
 #include "scene.hpp"
 #include "draw_primitives.hpp"
-#include "entities/player.hpp"
 #include "entities/doors.hpp"
 #include "furnitures/furniture.hpp"
 #include "room_lights.hpp"
@@ -236,7 +235,7 @@ bool walls_block_light(Vector3 point, Vector3 source) {
     });
 }
 
-void draw(Camera3D camera, Vector3 player_feet, float player_heading, const Doors& doors, DrawPass pass) {
+void draw(Camera3D camera, const PlayerPose& player, const Doors& doors, DrawPass pass) {
     const Vector3 toward_camera = Vector3Normalize(Vector3Subtract(camera.position, camera.target));
     if (pass == DrawPass::color) {
         draw_floor();
@@ -245,15 +244,15 @@ void draw(Camera3D camera, Vector3 player_feet, float player_heading, const Door
         slab(house_footprint, partition_height, 0.06F, base);
     }
     yard::draw(pass == DrawPass::color);
-    draw_walls(pass, player_feet, toward_camera, false);
+    draw_walls(pass, player.feet, toward_camera, false);
     Furniture::draw();
     doors.draw();
-    Player::draw(player_feet, player_heading);
+    Player::draw(player);
 
     if (pass == DrawPass::color) {
         rlDrawRenderBatchActive();
         rlDisableDepthMask();
-        draw_walls(pass, player_feet, toward_camera, true);
+        draw_walls(pass, player.feet, toward_camera, true);
         rlDrawRenderBatchActive();
         rlEnableDepthMask();
     }

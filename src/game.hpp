@@ -23,6 +23,7 @@ public:
 
 private:
     void update(float elapsed);
+    void move(Vector3 step);
     void follow_player(float blend);
     void draw() const;
     void draw_game() const;
@@ -35,6 +36,8 @@ private:
     bool has_started_{false};
     Vector3 player_{0.0F, 0.0F, 3.5F};
     float heading_{32.0F};
+    float roll_remaining_{};
+    static constexpr float roll_duration = 0.42F;
     static constexpr Vector3 camera_offset{11.0F, 13.1F, 17.0F};
     Camera3D camera_{
         .up = {0.0F, 1.0F, 0.0F},

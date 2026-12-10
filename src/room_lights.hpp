@@ -4,6 +4,10 @@
 
 #include <array>
 
+namespace thiefs_road {
+struct PlayerPose;
+}
+
 namespace thiefs_road::scene {
 
 class Doors;
@@ -56,8 +60,8 @@ inline constexpr LocalLight kitchen_lamp{
 inline constexpr std::array shadow_lamps{floor_lamp, desk_lamp, bedside_lamp, kitchen_lamp};
 extern const std::array<LocalLight, shadow_lamps.size() + 1> local_lights;
 
-enum class Exposure { shadow, visible };
+enum class Exposure { shadow, visible, hidden };
 
-[[nodiscard]] Exposure exposure_at(Vector3 feet, const Doors& doors);
+[[nodiscard]] Exposure exposure_at(const PlayerPose& player, const Doors& doors);
 
 }  // namespace thiefs_road::scene

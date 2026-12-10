@@ -1,5 +1,7 @@
 #pragma once
 
+#include "entities/player.hpp"
+
 #include <raylib.h>
 
 #include <array>
@@ -20,21 +22,20 @@ public:
     Lighting& operator=(const Lighting&) = delete;
 
     [[nodiscard]] bool ready() const;
-    void draw(Camera3D camera, Vector3 feet, float heading, const scene::Doors& doors) const;
+    void draw(Camera3D camera, const PlayerPose& player, const scene::Doors& doors) const;
 
 private:
     struct LampShadow {
         RenderTexture2D map{};
         int matrix_location{-1};
-        Vector3 last_feet{};
-        float last_heading{};
+        PlayerPose last_pose{};
         std::size_t door_revision{};
         bool rendered{};
         bool player_in_range{};
     };
 
     [[nodiscard]] Matrix draw_shadow_map(RenderTexture2D target, Camera3D camera,
-                                         Matrix projection, Vector3 feet, float heading,
+                                         Matrix projection, const PlayerPose& player,
                                          const scene::Doors& doors) const;
 
     Shader depth_{};

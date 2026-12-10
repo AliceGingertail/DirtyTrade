@@ -98,7 +98,12 @@ Vector3 pane_ray_offset(const Window& window) {
                         pane_thickness);
 }
 
-Exposure exposure_at(Vector3 feet, const Doors& doors) {
+Exposure exposure_at(const PlayerPose& player, const Doors& doors) {
+    if (player.roll_progress) {
+        return Exposure::hidden;
+    }
+
+    const Vector3 feet = player.feet;
     const Vector3 waist{feet.x, feet.y + 0.70F, feet.z};
     const Vector3 shoulders{feet.x, feet.y + 1.33F, feet.z};
     constexpr float visibility_threshold = 0.40F;
