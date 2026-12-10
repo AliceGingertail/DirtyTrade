@@ -17,6 +17,7 @@ constexpr int panel_x = 640;
 constexpr Rectangle play_button{36, 397, 270, 56};
 constexpr Rectangle camera_row{664, 176, 272, 64};
 constexpr Rectangle controls_row{664, 252, 272, 64};
+constexpr Rectangle lighting_row{664, 328, 272, 64};
 
 struct Building {
     int x;
@@ -101,11 +102,12 @@ void draw_setting(Rectangle bounds, const char* label, const char* value, bool f
 
 }  // namespace
 
-bool Menu::update(Settings& settings) {
+bool Menu::update(Settings& settings, bool lighting_available) {
     if (IsKeyPressed(KEY_TAB)) {
         const bool backwards = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
-        const int offset = backwards ? 2 : 1;
-        focus_ = static_cast<Item>((static_cast<int>(focus_) + offset) % 3);
+        const int count = lighting_available ? 4 : 3;
+        const int offset = backwards ? count - 1 : 1;
+        focus_ = static_cast<Item>((static_cast<int>(focus_) + offset) % count);
     }
 
     if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
@@ -120,6 +122,10 @@ bool Menu::update(Settings& settings) {
             focus_ = Item::controls;
             settings.show_controls = !settings.show_controls;
         }
+        if (lighting_available && hovered(lighting_row)) {
+            focus_ = Item::lighting;
+            settings.lighting = !settings.lighting;
+        }
     }
 
     if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE)) {
@@ -127,12 +133,13 @@ bool Menu::update(Settings& settings) {
             case Item::play: return true;
             case Item::camera: settings.wide_view = !settings.wide_view; break;
             case Item::controls: settings.show_controls = !settings.show_controls; break;
+            case Item::lighting: settings.lighting = !settings.lighting; break;
         }
     }
     return false;
 }
 
-void Menu::draw(const Settings& settings, bool has_started) const {
+void Menu::draw(const Settings& settings, bool has_started, bool lighting_available) const {
     const int height = GetScreenHeight();
     draw_skyline(height);
     DrawRectangleGradientH(0, 225, 490, 232, Fade(ink, 0.61F), BLANK);
@@ -155,6 +162,9 @@ void Menu::draw(const Settings& settings, bool has_started) const {
                  focus_ == Item::camera);
     draw_setting(controls_row, "CONTROL HINTS", settings.show_controls ? "ON" : "OFF",
                  focus_ == Item::controls);
+    const char* lighting_value = settings.lighting ? "ON" : "OFF";
+    draw_setting(lighting_row, "LIGHTING", lighting_available ? lighting_value : "UNAVAILABLE",
+                 focus_ == Item::lighting);
     DrawText("TAB  Select   /   ENTER  Confirm", 664, height - 42, 14, muted);
 }
 

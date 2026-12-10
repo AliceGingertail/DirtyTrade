@@ -1,4 +1,5 @@
 #include "game.hpp"
+#include "room_lights.hpp"
 #include "scene.hpp"
 
 #include <raymath.h>
@@ -12,14 +13,19 @@ Game::Game() {
     SetConfigFlags(FLAG_MSAA_4X_HINT);
     InitWindow(960, 600, "Thief's Road");
     SetExitKey(KEY_NULL);
-#ifndef __EMSCRIPTEN__
     if (ready()) {
+        lighting_.emplace();
+        if (!lighting_->ready()) {
+            lighting_.reset();
+        }
+#ifndef __EMSCRIPTEN__
         SetTargetFPS(60);
-    }
 #endif
+    }
 }
 
 Game::~Game() {
+    lighting_.reset();
     if (ready()) {
         CloseWindow();
     }
@@ -37,7 +43,7 @@ void Game::frame() {
         } else {
             update(std::min(GetFrameTime(), 0.05F));
         }
-    } else if (menu_.update(settings_)) {
+    } else if (menu_.update(settings_, lighting_.has_value())) {
         camera_.fovy = settings_.wide_view ? 21.0F : 17.0F;
         playing_ = true;
         has_started_ = true;
@@ -82,17 +88,27 @@ void Game::draw() const {
     if (playing_) {
         draw_game();
     } else {
-        menu_.draw(settings_, has_started_);
+        menu_.draw(settings_, has_started_, lighting_.has_value());
     }
     EndDrawing();
 }
 
 void Game::draw_game() const {
-    BeginMode3D(camera_);
-    scene::draw(player_, heading_);
-    EndMode3D();
+    if (settings_.lighting && lighting_) {
+        lighting_->draw(camera_, player_, heading_);
+    } else {
+        BeginMode3D(camera_);
+        scene::draw(player_, heading_);
+        EndMode3D();
+    }
 
     DrawText("THIEF'S ROAD", 24, 22, 24, RAYWHITE);
+    const bool visible = scene::exposure_at(player_) == scene::Exposure::visible;
+    const Color status_color = visible ? Color{255, 201, 111, 255} : Color{154, 185, 218, 255};
+    const int status_left = GetScreenWidth() - 172;
+    DrawRectangle(status_left, 17, 148, 32, {20, 29, 42, 255});
+    DrawCircle(status_left + 15, 33, 4.0F, status_color);
+    DrawText(visible ? "VISIBLE" : "IN SHADOW", status_left + 27, 25, 16, status_color);
     if (settings_.show_controls) {
         DrawText("WASD  Move   /   ESC  Menu", 24, GetScreenHeight() - 34, 16, LIGHTGRAY);
     }

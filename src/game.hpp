@@ -1,8 +1,11 @@
 #pragma once
 
 #include "menu.hpp"
+#include "lighting.hpp"
 
 #include <raylib.h>
+
+#include <optional>
 
 namespace thiefs_road {
 
@@ -24,6 +27,7 @@ private:
 
     Menu menu_;
     Settings settings_;
+    std::optional<render::Lighting> lighting_;
     bool playing_{false};
     bool has_started_{false};
     Vector3 player_{0.0F, 0.0F, 3.5F};

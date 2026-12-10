@@ -20,6 +20,8 @@ FetchContent_MakeAvailable(raylib)
 add_executable(thiefs-road
     src/main.cpp
     src/game.cpp
+    src/lighting.cpp
+    src/room_lights.cpp
     src/menu.cpp
     src/scene.cpp
     src/draw_primitives.cpp

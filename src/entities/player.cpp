@@ -10,7 +10,6 @@ namespace {
 
 using render::box;
 
-constexpr Color shadow{34, 30, 37, 255};
 
 void ellipsoid(Vector3 center, Vector3 radius, Color color) {
     rlPushMatrix();
@@ -29,7 +28,6 @@ void Player::draw(Vector3 feet, float heading) {
     constexpr Color mask{33, 45, 59, 255};
     constexpr Color buckle{224, 172, 100, 255};
 
-    DrawCylinder({feet.x, 0.031F, feet.z}, 0.46F, 0.46F, 0.008F, 20, shadow);
     rlPushMatrix();
     rlTranslatef(feet.x, feet.y, feet.z);
     rlRotatef(heading, 0, 1, 0);
