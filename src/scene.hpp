@@ -1,16 +1,13 @@
 #pragma once
 
-#include <raylib.h>
+#include "room_layout.hpp"
 
 namespace thiefs_road::scene {
 
-inline constexpr float half_width = 10.0F;
-inline constexpr float half_depth = 7.0F;
-inline constexpr float player_radius = 0.32F;
-
 bool can_stand(Vector3 feet);
+bool walls_block_light(Vector3 point, Vector3 source);
 enum class DrawPass { color, shadows };
 
-void draw(Vector3 player_feet, float player_heading, DrawPass pass = DrawPass::color);
+void draw(Camera3D camera, Vector3 player_feet, float player_heading, DrawPass pass = DrawPass::color);
 
 }  // namespace thiefs_road::scene

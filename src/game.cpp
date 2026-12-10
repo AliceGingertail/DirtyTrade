@@ -41,10 +41,16 @@ void Game::frame() {
             playing_ = false;
             menu_.reset_focus();
         } else {
-            update(std::min(GetFrameTime(), 0.05F));
+            const float elapsed = std::min(GetFrameTime(), 0.05F);
+            update(elapsed);
+            constexpr float follow_rate = 7.0F;
+            follow_player(1.0F - std::exp(-follow_rate * elapsed));
         }
     } else if (menu_.update(settings_, lighting_.has_value())) {
         camera_.fovy = settings_.wide_view ? 21.0F : 17.0F;
+        if (!has_started_) {
+            follow_player(1.0F);
+        }
         playing_ = true;
         has_started_ = true;
     }
@@ -63,8 +69,7 @@ void Game::update(float elapsed) {
         return;
     }
 
-    const Vector3 down = Vector3Normalize({camera_.position.x - camera_.target.x, 0.0F,
-                                             camera_.position.z - camera_.target.z});
+    const Vector3 down = Vector3Normalize({camera_offset.x, 0.0F, camera_offset.z});
     const Vector3 right{down.z, 0.0F, -down.x};
     const Vector3 direction = Vector3Normalize(
         Vector3Add(Vector3Scale(right, input.x), Vector3Scale(down, input.z)));
@@ -80,6 +85,12 @@ void Game::update(float elapsed) {
     if (scene::can_stand(along_z)) {
         player_.z = along_z.z;
     }
+}
+
+void Game::follow_player(float blend) {
+    const Vector3 focus{player_.x, player_.y + 0.9F, player_.z};
+    camera_.target = Vector3Lerp(camera_.target, focus, blend);
+    camera_.position = Vector3Add(camera_.target, camera_offset);
 }
 
 void Game::draw() const {
@@ -98,7 +109,7 @@ void Game::draw_game() const {
         lighting_->draw(camera_, player_, heading_);
     } else {
         BeginMode3D(camera_);
-        scene::draw(player_, heading_);
+        scene::draw(camera_, player_, heading_);
         EndMode3D();
     }
 

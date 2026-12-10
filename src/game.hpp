@@ -22,6 +22,7 @@ public:
 
 private:
     void update(float elapsed);
+    void follow_player(float blend);
     void draw() const;
     void draw_game() const;
 
@@ -32,9 +33,8 @@ private:
     bool has_started_{false};
     Vector3 player_{0.0F, 0.0F, 3.5F};
     float heading_{32.0F};
+    static constexpr Vector3 camera_offset{11.0F, 13.1F, 17.0F};
     Camera3D camera_{
-        .position = {11.0F, 14.0F, 17.0F},
-        .target = {0.0F, 0.9F, 0.0F},
         .up = {0.0F, 1.0F, 0.0F},
         .fovy = 17.0F,
         .projection = CAMERA_ORTHOGRAPHIC,
