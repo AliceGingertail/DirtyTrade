@@ -38,7 +38,7 @@ void Game::frame() {
             update(std::min(GetFrameTime(), 0.05F));
         }
     } else if (menu_.update(settings_)) {
-        camera_.fovy = settings_.wide_view ? 20.0F : 16.0F;
+        camera_.fovy = settings_.wide_view ? 21.0F : 17.0F;
         playing_ = true;
         has_started_ = true;
     }
@@ -53,15 +53,27 @@ void Game::update(float elapsed) {
         static_cast<float>(IsKeyDown(KEY_S)) - static_cast<float>(IsKeyDown(KEY_W)),
     };
 
-    if (input.x != 0.0F || input.z != 0.0F) {
-        heading_ = std::atan2(input.x, input.z) * RAD2DEG;
-        player_ = Vector3Add(player_, Vector3Scale(Vector3Normalize(input), speed * elapsed));
+    if (input.x == 0.0F && input.z == 0.0F) {
+        return;
     }
 
-    constexpr float x_limit = scene::half_width - scene::player_radius;
-    constexpr float z_limit = scene::half_depth - scene::player_radius;
-    player_.x = std::clamp(player_.x, -x_limit, x_limit);
-    player_.z = std::clamp(player_.z, -z_limit, z_limit);
+    const Vector3 down = Vector3Normalize({camera_.position.x - camera_.target.x, 0.0F,
+                                             camera_.position.z - camera_.target.z});
+    const Vector3 right{down.z, 0.0F, -down.x};
+    const Vector3 direction = Vector3Normalize(
+        Vector3Add(Vector3Scale(right, input.x), Vector3Scale(down, input.z)));
+    heading_ = std::atan2(direction.x, direction.z) * RAD2DEG;
+    const Vector3 step = Vector3Scale(direction, speed * elapsed);
+
+    // Resolve each axis separately so the player can slide along edges.
+    const Vector3 along_x{player_.x + step.x, player_.y, player_.z};
+    if (scene::can_stand(along_x)) {
+        player_.x = along_x.x;
+    }
+    const Vector3 along_z{player_.x, player_.y, player_.z + step.z};
+    if (scene::can_stand(along_z)) {
+        player_.z = along_z.z;
+    }
 }
 
 void Game::draw() const {
@@ -77,8 +89,7 @@ void Game::draw() const {
 
 void Game::draw_game() const {
     BeginMode3D(camera_);
-    scene::draw_room();
-    scene::draw_player(player_, heading_);
+    scene::draw(player_, heading_);
     EndMode3D();
 
     DrawText("THIEF'S ROAD", 24, 22, 24, RAYWHITE);

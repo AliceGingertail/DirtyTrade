@@ -1,50 +1,83 @@
 #include "scene.hpp"
+#include "draw_primitives.hpp"
+#include "entities/player.hpp"
+#include "furnitures/furniture.hpp"
 
-#include <rlgl.h>
+#include <algorithm>
+#include <array>
 
 namespace thiefs_road::scene {
 namespace {
 
-constexpr Color floor_light{45, 54, 65, 255};
-constexpr Color floor_dark{42, 50, 61, 255};
-constexpr Color wall{81, 102, 118, 255};
-constexpr Color trim{33, 43, 53, 255};
-constexpr Color brass{228, 163, 83, 255};
+using render::box;
+using render::slab;
 
-void draw_wall(Vector3 center, Vector3 size) {
-    DrawCubeV(center, size, wall);
-    DrawCubeWiresV(center, size, trim);
+constexpr Color walnut{124, 84, 66, 255};
+constexpr Color dark_wood{79, 58, 55, 255};
+constexpr Color brass{224, 172, 100, 255};
+constexpr Color wall{81, 102, 117, 255};
+constexpr Color base{38, 48, 65, 255};
+
+void draw_floor() {
+    box({0, -0.26F, 0}, {20.8F, 0.5F, 14.8F}, base);
+    constexpr std::array planks{
+        Color{91, 69, 64, 255}, Color{101, 75, 66, 255},
+        Color{94, 70, 63, 255}, Color{110, 82, 71, 255},
+    };
+    for (int row = 0; row < 20; ++row) {
+        const float z = -half_depth + row * 0.7F + 0.35F;
+        const float offset = (row % 3) * 0.65F;
+        for (int column = 0; column <= 8; ++column) {
+            const float edge = -half_width + column * 2.5F - offset;
+            const float start = std::max(-half_width, edge);
+            const float end = std::min(half_width, edge + 2.5F);
+            if (end > start) {
+                DrawPlane({(start + end) / 2, 0, z}, {end - start - 0.025F, 0.678F},
+                          planks[(row * 3 + column * 7) % planks.size()]);
+            }
+        }
+    }
+
+    slab({-8.3F, -4.55F, 6.05F, 5.35F}, 0.003F, 0.02F, {39, 67, 91, 255});
+    slab({-8.08F, -4.33F, 5.61F, 4.91F}, 0.024F, 0.006F, {53, 87, 107, 255});
+}
+
+void draw_walls() {
+    slab({-10.4F, -7.4F, 20.8F, 0.4F}, 0, 2.65F, wall);
+    slab({-10.4F, -7.0F, 0.4F, 14.0F}, 0, 2.65F, wall);
+    slab({10.0F, -7.0F, 0.4F, 14.0F}, 0, 0.24F, wall);
+    slab({-10.4F, 7.0F, 20.8F, 0.4F}, 0, 0.24F, wall);
+    slab({-10.0F, -7.0F, 20.0F, 0.10F}, 0, 0.23F, base);
+    slab({-10.0F, -7.0F, 0.10F, 14.0F}, 0, 0.23F, base);
+
+    box({0, 1.2F, -6.94F}, {1.8F, 2.4F, 0.15F}, dark_wood);
+    box({0, 1.2F, -6.85F}, {1.48F, 2.17F, 0.08F}, walnut);
+    box({0.52F, 1.02F, -6.76F}, {0.24F, 0.08F, 0.13F}, brass);
+
+    for (float x : {-5.6F, 5.7F}) {
+        box({x, 1.68F, -6.94F}, {2.65F, 1.41F, 0.10F}, base);
+        box({x, 1.68F, -6.87F}, {2.42F, 1.19F, 0.07F}, {73, 123, 158, 255});
+        box({x, 1.68F, -6.81F}, {0.08F, 1.25F, 0.07F}, base);
+        box({x, 1.68F, -6.81F}, {2.48F, 0.07F, 0.07F}, base);
+        box({x, 1.03F, -6.80F}, {2.72F, 0.09F, 0.24F}, {115, 139, 151, 255});
+    }
 }
 
 }  // namespace
 
-void draw_room() {
-    for (int z = -static_cast<int>(half_depth); z < half_depth; ++z) {
-        for (int x = -static_cast<int>(half_width); x < half_width; ++x) {
-            const Vector3 center{x + 0.5F, 0.0F, z + 0.5F};
-            DrawPlane(center, {1.0F, 1.0F}, (x + z) % 2 == 0 ? floor_light : floor_dark);
-        }
+bool can_stand(Vector3 feet) {
+    if (feet.x < -half_width + player_radius || feet.x > half_width - player_radius ||
+        feet.z < -half_depth + player_radius || feet.z > half_depth - player_radius) {
+        return false;
     }
-
-    draw_wall({0.0F, 0.55F, -half_depth - 0.2F}, {2.0F * half_width + 0.8F, 1.1F, 0.4F});
-    draw_wall({-half_width - 0.2F, 0.35F, 0.0F}, {0.4F, 0.7F, 2.0F * half_depth});
-    draw_wall({half_width + 0.2F, 0.35F, 0.0F}, {0.4F, 0.7F, 2.0F * half_depth});
-    draw_wall({0.0F, 0.07F, half_depth + 0.2F}, {2.0F * half_width + 0.8F, 0.14F, 0.4F});
-
-    DrawCube({0.0F, 0.8F, -half_depth}, 2.1F, 1.6F, 0.16F, trim);
-    DrawCube({0.68F, 0.75F, -half_depth + 0.09F}, 0.25F, 0.07F, 0.08F, brass);
+    return !Furniture::blocks({feet.x, feet.z}, player_radius);
 }
 
-void draw_player(Vector3 feet, float heading) {
-    DrawCylinder({feet.x, 0.012F, feet.z}, 0.46F, 0.46F, 0.01F, 24, trim);
-
-    rlPushMatrix();
-    rlTranslatef(feet.x, feet.y, feet.z);
-    rlRotatef(heading, 0.0F, 1.0F, 0.0F);
-    DrawCylinder({0.0F, 0.0F, 0.0F}, 0.25F, player_radius, 0.78F, 16, {31, 147, 140, 255});
-    DrawSphere({0.0F, 0.97F, 0.0F}, 0.23F, {66, 202, 178, 255});
-    DrawCube({0.0F, 0.96F, 0.19F}, 0.24F, 0.09F, 0.12F, brass);
-    rlPopMatrix();
+void draw(Vector3 player_feet, float player_heading) {
+    draw_floor();
+    draw_walls();
+    Furniture::draw();
+    Player::draw(player_feet, player_heading);
 }
 
 }  // namespace thiefs_road::scene

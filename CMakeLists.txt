@@ -17,7 +17,15 @@ FetchContent_Declare(raylib
 )
 FetchContent_MakeAvailable(raylib)
 
-add_executable(thiefs-road src/main.cpp src/game.cpp src/menu.cpp src/scene.cpp)
+add_executable(thiefs-road
+    src/main.cpp
+    src/game.cpp
+    src/menu.cpp
+    src/scene.cpp
+    src/draw_primitives.cpp
+    src/entities/player.cpp
+    src/furnitures/furniture.cpp
+)
 set_target_properties(thiefs-road PROPERTIES
     CXX_STANDARD 23
     CXX_STANDARD_REQUIRED YES
