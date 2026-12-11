@@ -26,7 +26,7 @@ engine::ApertureLight moon(std::span<const engine::Aperture> windows) {
 
 }  // namespace
 
-Lighting::Lighting() : _renderer(scene::width, scene::height, {96, 106, 133, 255}) {}
+Lighting::Lighting() : _renderer(scene::width, scene::height, {32, 35, 44, 255}) {}
 
 bool Lighting::lit(Vector2 point, std::span<const engine::Block> blocks,
                    std::span<const engine::Aperture> windows, bool lamp, bool computer) {
