@@ -1,4 +1,5 @@
 #include "furniture.h"
+#include "../scene.h"
 
 #include <array>
 
@@ -11,7 +12,7 @@ const Furniture furniture[]{
     {Furnishing::desk, {854, 394, 107, 46}, {115, 98, 103, 255}},
     {Furnishing::chair, {882, 449, 26, 22}, {65, 74, 88, 255}},
     {Furnishing::cabinet, {896, 554, 63, 37}, {102, 81, 90, 255}},
-    {Furnishing::bed, {357, 693, 116, 117}, {98, 80, 98, 255}},
+    {Furnishing::bed, bedroom_bed, {98, 80, 98, 255}},
     {Furnishing::cabinet, {481, 702, 36, 32}, {119, 87, 90, 255}},
     {Furnishing::cabinet, {564, 768, 58, 45}, {103, 79, 89, 255}},
     {Furnishing::fridge, {921, 649, 41, 63}, {135, 153, 158, 255}},

@@ -137,11 +137,13 @@ void Level::reset() {
     update_colliders();
 }
 
-void Level::update_doors(Vector2 player, float seconds) {
+void Level::update_doors(std::span<const Vector2> occupants, float seconds) {
     for (auto& door : _doors) {
         const Vector2 center{door._hinge.x + door._width * .5F, door._hinge.y};
-        const bool open = Vector2Distance(player, center) < 70;
-        const float difference = (open ? PI * .5F : 0.F) - door._angle;
+        const bool open = std::ranges::any_of(occupants, [&](Vector2 occupant) {
+            return Vector2DistanceSqr(occupant, center) < 70 * 70;
+        });
+        const float difference = (open ? door._open_angle : 0.F) - door._angle;
         door._angle += std::clamp(difference, -5.8F * seconds, 5.8F * seconds);
     }
     update_colliders();
@@ -150,9 +152,22 @@ void Level::update_doors(Vector2 player, float seconds) {
 void Level::update_colliders() {
     _blocks.resize(_static_count);
     for (const auto& door : _doors) {
-        const Vector2 origin = Vector2Add(door._hinge, Vector2Rotate({0, -5}, door._angle));
-        _blocks.push_back({{origin.x, origin.y, door._width, 10}, engine::sight | engine::interaction | engine::shadow, door._angle});
+        _blocks.push_back(door_block(door, door._angle));
     }
+}
+
+Block Level::door_block(const Door& door, float angle) {
+    const Vector2 origin = Vector2Add(door._hinge, Vector2Rotate({0, -5}, angle));
+    return {{origin.x, origin.y, door._width, 10}, engine::sight | engine::interaction | engine::shadow, angle};
+}
+
+std::vector<Block> Level::navigation_obstacles() const {
+    auto obstacles = _blocks;
+    // Doors open on approach. Reserve room for their leaves in the open position.
+    for (std::size_t i = 0; i < _doors.size(); ++i) {
+        obstacles[_static_count + i] = door_block(_doors[i], _doors[i]._open_angle);
+    }
+    return obstacles;
 }
 
 void Level::draw_floor() const {

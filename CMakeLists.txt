@@ -27,7 +27,8 @@ add_executable(thiefs-road
     src/lighting.cpp
     src/menu.cpp
     src/scene.cpp
-    src/entities/actors.cpp
+    src/entities/player.cpp
+    src/entities/residents.cpp
     src/entities/window.cpp
     src/furnitures/furniture.cpp
 )
@@ -37,6 +38,13 @@ set_target_properties(thiefs-road PROPERTIES
     CXX_EXTENSIONS NO
 )
 target_link_libraries(thiefs-road PRIVATE engine)
+
+if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
+    add_executable(resident-vision-test tests/resident_vision.cpp src/entities/residents.cpp)
+    target_include_directories(resident-vision-test PRIVATE src)
+    target_link_libraries(resident-vision-test PRIVATE engine)
+    add_test(NAME game.resident-vision COMMAND resident-vision-test)
+endif()
 
 if(EMSCRIPTEN)
     set_target_properties(thiefs-road PROPERTIES SUFFIX ".html")

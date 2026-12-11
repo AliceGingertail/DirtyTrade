@@ -1,6 +1,7 @@
 #include "lighting.h"
 
-#include <algorithm>
+#include "scene.h"
+
 #include <array>
 
 namespace thiefs_road::render {
@@ -23,31 +24,22 @@ engine::ApertureLight moon(std::span<const engine::Aperture> windows) {
     return {{-.8F, -.6F}, {105, 166, 255, 255}, 228, 1.05F, windows};
 }
 
-scene::Block actor_shadow(Vector2 position) {
-    return {{position.x - 6, position.y - 6, 12, 12}, engine::shadow};
-}
-
 }  // namespace
 
 Lighting::Lighting() : _renderer(scene::width, scene::height, {96, 106, 133, 255}) {}
 
-bool Lighting::lit(Vector2 point, std::span<const scene::Block> blocks,
+bool Lighting::lit(Vector2 point, std::span<const engine::Block> blocks,
                    std::span<const engine::Aperture> windows, bool lamp, bool computer) {
     const auto lights = fixtures(lamp, computer);
     const std::array projected{moon(windows)};
     return engine::Lighting::lit(point, blocks, lights, projected);
 }
 
-void Lighting::composite(Camera2D camera, std::span<const scene::Block> blocks, std::span<const engine::Aperture> windows,
-                         const scene::Player& player, const scene::Guard& guard, bool lamp, bool computer) {
-    const auto house = fixtures(lamp, computer);
-    std::array<engine::PointLight, house.size() + 1> lights{};
-    std::ranges::copy(house, lights.begin());
-    const Color torch = guard.mode() == scene::Guard::Mode::chase ? Color{255, 146, 97, 255} : Color{255, 210, 145, 255};
-    lights.back() = {guard.torch(), torch, scene::flashlight_range, .95F, guard.direction(), scene::flashlight_angle};
+void Lighting::composite(Camera2D camera, std::span<const engine::Block> blocks, std::span<const engine::Aperture> windows,
+                         std::span<const engine::Block> actor_shadows, bool lamp, bool computer) {
+    const auto lights = fixtures(lamp, computer);
     const std::array projected{moon(windows)};
-    const std::array shadows{actor_shadow(player.position()), actor_shadow(guard.position())};
-    _renderer.render(camera, blocks, lights, projected, shadows);
+    _renderer.render(camera, blocks, lights, projected, actor_shadows);
 }
 
 }  // namespace thiefs_road::render

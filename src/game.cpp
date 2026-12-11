@@ -2,6 +2,7 @@
 #include <raymath.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace thiefs_road {
@@ -68,12 +69,14 @@ void Game::frame() {
 void Game::reset() {
     _level.reset();
     _player.reset();
-    _guard.reset();
+    _sleeper.reset();
+    _resident.reset();
     _bag.reset();
     _target.reset();
     _phase = Phase::heist;
     _at_car = true;
     _visible = false;
+    _caught = false;
     _doors_open = false;
     _drop_blocked = false;
     _gullwing = 0;
@@ -115,14 +118,14 @@ void Game::update(float seconds, Vector2 mouse) {
                 _drop_blocked = !_bag.drop(_player.position(), _player.facing(), _level.blocks());
             }
             break;
-        case Phase::caught:
-            _elapsed += seconds;
-            if (_elapsed >= .68F) finish(false);
-            break;
         case Phase::extracting:
             _elapsed += seconds;
             if (!_doors_open && _elapsed >= .68F) _doors_open = true;
             if (_doors_open && _gullwing <= 0) finish(true);
+            break;
+        case Phase::caught:
+            _elapsed += seconds;
+            if (_elapsed >= .60F) finish(false);
             break;
         case Phase::result: {
             if (IsKeyPressed(KEY_TAB) || IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_DOWN)) {
@@ -149,18 +152,22 @@ void Game::update(float seconds, Vector2 mouse) {
 void Game::update_heist(float seconds) {
     const Vector2 input{float(IsKeyDown(KEY_D)) - float(IsKeyDown(KEY_A)),
                         float(IsKeyDown(KEY_S)) - float(IsKeyDown(KEY_W))};
-    _level.update_doors(_player.position(), seconds);
-    _player.update(input, IsKeyPressed(KEY_SPACE), seconds, _bag.weight(), _level.blocks());
-    const Vector2 position = _player.position();
+    const std::array occupants{_player.position(), _resident.position()};
+    _level.update_doors(occupants, seconds);
     const auto updated_blocks = _level.blocks();
-    const bool in_light = render::Lighting::lit(position, updated_blocks, _level.apertures(), _bag.powered(Item::lamp), _bag.powered(Item::computer));
+    _player.update(input, IsKeyPressed(KEY_SPACE), seconds, _bag.weight(), updated_blocks);
+    _sleeper.update(seconds);
+    const Vector2 position = _player.position();
     follow(1 - std::exp(-8 * seconds));
-    if (_guard.update(seconds, _player, in_light, updated_blocks)) {
+    const std::optional<Vector2> target = _player.rolling() ? std::nullopt : std::optional{position};
+    if (_resident.update(seconds, updated_blocks, target)) {
         _phase = Phase::caught;
         _elapsed = 0;
+        _target.reset();
         return;
     }
-    _visible = !_player.rolling() && (in_light || _guard.sees(position, updated_blocks));
+    _visible = !_player.rolling() &&
+        render::Lighting::lit(position, updated_blocks, _level.apertures(), _bag.powered(Item::lamp), _bag.powered(Item::computer));
     _at_car = !_player.rolling() && Vector2Distance(position, scene::spawn) <= 51;
     _target = !_player.rolling() && !_at_car ? _bag.nearby(position, updated_blocks) : std::nullopt;
     if (!IsKeyPressed(KEY_E)) return;
@@ -190,7 +197,7 @@ void Game::follow(float blend) {
 }
 
 void Game::finish(bool escaped) {
-    _recovered = escaped;
+    _caught = !escaped;
     _result_value = escaped ? _bag.value() : 0;
     _score += _result_value;
     _phase = Phase::result;
@@ -201,7 +208,12 @@ void Game::draw(Vector2 mouse) {
     const bool front = _phase == Phase::menu || _phase == Phase::pause;
     const bool use_lighting = _settings._lighting && _lighting && _lighting->ready();
     if (!front && use_lighting) {
-        _lighting->composite(_camera, _level.blocks(), _level.apertures(), _player, _guard, _bag.powered(Item::lamp), _bag.powered(Item::computer));
+        const auto shadow = [](Vector2 position) -> engine::Block {
+            return {{position.x - 6, position.y - 6, 12, 12}, engine::shadow};
+        };
+        const std::array shadows{shadow(_player.position()), shadow(_resident.position())};
+        _lighting->composite(_camera, _level.blocks(), _level.apertures(), shadows,
+                             _bag.powered(Item::lamp), _bag.powered(Item::computer));
     }
     _viewport->begin();
     ClearBackground(ink);
@@ -211,12 +223,15 @@ void Game::draw(Vector2 mouse) {
         BeginMode2D(_camera);
         _level.draw_floor();
         _level.draw_objects(_gullwing);
+        _sleeper.draw();
         _bag.draw_items(_target);
-        _player.draw(_phase == Phase::caught ? std::clamp((_elapsed - .16F) / .48F, 0.F, 1.F) :
-                     _phase == Phase::result && !_recovered ? 1.F : 0.F);
-        _guard.draw();
+        _resident.draw();
+        const float fall = _phase == Phase::caught ? std::clamp(_elapsed / .50F, 0.F, 1.F) : (_caught ? 1.F : 0.F);
+        _player.draw(fall);
         EndMode2D();
         if (use_lighting) _lighting->apply();
+        _sleeper.draw_sleep_hint(_camera);
+        if (_phase == Phase::heist) _resident.draw_alert(_camera);
         if (_phase == Phase::result) {
             draw_results(mouse);
         } else {
@@ -232,9 +247,8 @@ void Game::draw(Vector2 mouse) {
 }
 
 void Game::draw_hud() const {
-    constexpr const char* patrol[]{"PATROL", "SPOTTED", "SEARCHING"};
-    const char* status = TextFormat("%s   /   %s   /   %d kg   /   LOOT $%d", _visible ? "VISIBLE" : "HIDDEN",
-                                    patrol[static_cast<int>(_guard.mode())], _bag.weight(), _bag.value());
+    const char* status = TextFormat("%s   /   %d kg   /   LOOT $%d", _visible ? "VISIBLE" : "HIDDEN",
+                                    _bag.weight(), _bag.value());
     DrawText(status, 25, 22, 16, ink);
     DrawText(status, 24, 21, 16, _visible ? alert : accent);
     DrawRectangle(24, 47, 152, 7, {27, 46, 61, 255});
@@ -262,7 +276,7 @@ void Game::draw_results(Vector2 mouse) const {
     DrawRectangle(0, 0, scene::width, scene::height, Fade(ink, .55F));
     DrawRectangle(275, 163, 410, 295, {13, 23, 35, 255});
     DrawRectangleLines(275, 163, 410, 295, border);
-    DrawText(_recovered ? "EXTRACTED" : "CAUGHT", 303, 196, 39, _recovered ? paper : alert);
+    DrawText(_caught ? "CAUGHT" : "EXTRACTED", 303, 196, 39, _caught ? alert : paper);
     DrawText(TextFormat("Loot recovered: $%d", _result_value), 303, 256, 19, muted);
     DrawText(TextFormat("Session score: $%d", _score), 303, 283, 19, muted);
     result_button(replay_button, "New run", !_result_menu_selected, mouse);

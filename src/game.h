@@ -1,7 +1,8 @@
 #pragma once
 
 #include "engine/viewport.h"
-#include "entities/actors.h"
+#include "entities/player.h"
+#include "entities/residents.h"
 #include "inventory.h"
 #include "lighting.h"
 #include "menu.h"
@@ -35,7 +36,8 @@ private:
     Settings _settings;
     scene::Level _level;
     scene::Player _player;
-    scene::Guard _guard;
+    scene::SleepingResident _sleeper;
+    scene::WalkingResident _resident{_level.navigation_obstacles()};
     Inventory _bag;
     std::optional<engine::Viewport> _viewport;
     std::optional<render::Lighting> _lighting;
@@ -48,8 +50,8 @@ private:
     bool _doors_open{};
     float _gullwing{};
     float _elapsed{};
-    bool _recovered{};
     bool _result_menu_selected{};
+    bool _caught{};
     int _result_value{};
     int _score{};
 };
