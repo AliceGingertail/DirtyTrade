@@ -20,15 +20,11 @@ FetchContent_MakeAvailable(raylib)
 add_executable(thiefs-road
     src/main.cpp
     src/game.cpp
+    src/inventory.cpp
     src/lighting.cpp
-    src/room_lights.cpp
     src/menu.cpp
     src/scene.cpp
-    src/yard.cpp
-    src/draw_primitives.cpp
-    src/entities/player.cpp
-    src/entities/doors.cpp
-    src/furnitures/computer_desk.cpp
+    src/entities/actors.cpp
     src/furnitures/furniture.cpp
 )
 set_target_properties(thiefs-road PROPERTIES

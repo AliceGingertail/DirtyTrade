@@ -1,249 +1,95 @@
-#include "furniture.hpp"
-#include "../draw_primitives.hpp"
-#include "../room_lights.hpp"
-#include "../scene.hpp"
+#include "furniture.h"
 
-#include <raymath.h>
-#include <rlgl.h>
-
-#include <algorithm>
 #include <array>
 
-namespace thiefs_road {
+namespace thiefs_road::scene {
 namespace {
 
-using render::box;
-using render::slab;
-
-constexpr Color walnut{124, 84, 66, 255};
-constexpr Color dark_wood{79, 58, 55, 255};
-constexpr Color brass{224, 172, 100, 255};
-constexpr Color base{38, 48, 65, 255};
-constexpr Color fabric{88, 132, 123, 255};
-constexpr Color dark_fabric{53, 89, 88, 255};
-
-constexpr Rectangle sofa{-7.7F, -5.7F, 4.7F, 1.9F};
-constexpr Rectangle coffee_table{-6.85F, -2.35F, 2.95F, 1.4F};
-constexpr Rectangle desk{3.1F, -5.7F, 4.8F, 1.8F};
-constexpr Rectangle chair{4.8F, -3.1F, 1.2F, 1.25F};
-constexpr Rectangle shelves{-9.65F, 1.7F, 1.3F, 4.3F};
-constexpr Rectangle chest{6.5F, 1.1F, 2.1F, 1.55F};
-constexpr Rectangle bed{5.25F, 0.48F, 2.45F, 3.46F};
-constexpr Rectangle nightstand{7.83F, 0.65F, 1.03F, 1.18F};
-constexpr Rectangle wardrobe{1.0F, 0.43F, 2.85F, 1.18F};
-constexpr Rectangle kitchen_counter{4.55F, 0.43F, 4.13F, 1.28F};
-constexpr Rectangle fridge{7.38F, 4.80F, 1.35F, 1.72F};
-constexpr Rectangle dining_table{2.06F, 2.10F, 2.55F, 1.20F};
-constexpr Rectangle dining_chair{2.91F, 4.32F, 0.78F, 0.80F};
-constexpr float lamp_base_radius = 0.28F;
-constexpr Rectangle lamp_base{
-    scene::floor_lamp.position.x - lamp_base_radius, scene::floor_lamp.position.z - lamp_base_radius,
-    2 * lamp_base_radius, 2 * lamp_base_radius,
+constexpr Furniture furniture[]{
+    {Furnishing::sofa, {346, 413, 123, 58}, {83, 83, 109, 255}},
+    {Furnishing::table, {374, 508, 84, 55}, {134, 94, 88, 255}},
+    {Furnishing::desk, {854, 394, 107, 46}, {115, 98, 103, 255}},
+    {Furnishing::chair, {882, 449, 26, 22}, {65, 74, 88, 255}},
+    {Furnishing::cabinet, {896, 554, 63, 37}, {102, 81, 90, 255}},
+    {Furnishing::bed, {357, 693, 116, 117}, {98, 80, 98, 255}},
+    {Furnishing::cabinet, {481, 702, 36, 32}, {119, 87, 90, 255}},
+    {Furnishing::cabinet, {564, 768, 58, 45}, {103, 79, 89, 255}},
+    {Furnishing::fridge, {921, 649, 41, 63}, {135, 153, 158, 255}},
+    {Furnishing::counter, {817, 651, 104, 35}, {88, 117, 119, 255}},
+    {Furnishing::stove, {870, 777, 52, 33}, {116, 117, 132, 255}},
+    {Furnishing::table, {722, 739, 104, 52}, {112, 88, 92, 255}},
+    {Furnishing::chair, {759, 800, 27, 21}, {65, 86, 95, 255}},
 };
-constexpr std::array furniture{
-    sofa, coffee_table, desk, chair, shelves, chest, lamp_base,
-    scene::place(bed, scene::bedroom_origin), scene::place(nightstand, scene::bedroom_origin),
-    scene::place(wardrobe, scene::bedroom_origin), scene::place(kitchen_counter, scene::kitchen_origin),
-    scene::place(fridge, scene::kitchen_origin), scene::place(dining_table, scene::kitchen_origin),
-    scene::place(dining_chair, scene::kitchen_origin),
-};
-
-constexpr BoundingBox light_bounds(Rectangle footprint, float bottom, float top) {
-    return {{footprint.x, bottom, footprint.y},
-            {footprint.x + footprint.width, top, footprint.y + footprint.height}};
-}
-
-constexpr std::array occluders{
-    light_bounds(sofa, 0.13F, 0.75F),
-    light_bounds({sofa.x, sofa.y, sofa.width, 0.43F}, 0.75F, 1.22F),
-    light_bounds(coffee_table, 0.47F, 0.63F),
-    light_bounds(desk, 0.97F, 1.13F),
-    light_bounds({6.65F, -5.54F, 1.03F, 1.47F}, 0.18F, 0.97F),
-    light_bounds(chair, 0.47F, 0.63F),
-    light_bounds({chair.x, chair.y + chair.height - 0.16F, chair.width, 0.15F}, 0.63F, 1.35F),
-    light_bounds(shelves, 0.11F, 2.29F),
-    light_bounds(chest, 0.08F, 0.93F),
-    light_bounds(scene::place(bed, scene::bedroom_origin), 0.16F, 0.81F),
-    light_bounds(scene::place(Rectangle{bed.x, bed.y, bed.width, 0.18F}, scene::bedroom_origin),
-                 0.81F, 1.64F),
-    light_bounds(scene::place(nightstand, scene::bedroom_origin), 0.12F, 0.98F),
-    light_bounds(scene::place(wardrobe, scene::bedroom_origin), 0.10F, 2.28F),
-    light_bounds(scene::place(kitchen_counter, scene::kitchen_origin), 0.09F, 1.14F),
-    light_bounds(scene::place(fridge, scene::kitchen_origin), 0.09F, 2.33F),
-    light_bounds(scene::place(dining_table, scene::kitchen_origin), 0.78F, 0.94F),
-    light_bounds(scene::place(dining_chair, scene::kitchen_origin), 0.39F, 0.55F),
-};
-
-void draw_bedroom() {
-    rlPushMatrix();
-    rlTranslatef(scene::bedroom_origin.x, 0, scene::bedroom_origin.y);
-    constexpr Color duvet{113, 90, 138, 255};
-    constexpr Color linen{203, 186, 168, 255};
-    render::table(bed, 0.56F, dark_wood, dark_wood);
-    slab(bed, 0.55F, 0.25F, linen);
-    slab({bed.x, bed.y, bed.width, 0.18F}, 0.13F, 1.51F, walnut);
-    slab({bed.x + 0.05F, bed.y + 1.01F, bed.width - 0.10F, 2.39F}, 0.80F, 0.14F, duvet);
-    slab({bed.x + 0.05F, bed.y + 2.78F, bed.width - 0.10F, 0.58F}, 0.94F, 0.04F,
-         {159, 116, 135, 255});
-    for (float x : {5.91F, 7.04F}) {
-        box({x, 0.89F, 1.09F}, {0.92F, 0.18F, 0.62F}, linen);
-    }
-
-    slab(nightstand, 0.12F, 0.86F, walnut);
-    box({8.35F, 0.64F, 1.86F}, {0.77F, 0.38F, 0.06F}, dark_wood);
-    box({8.35F, 0.66F, 1.90F}, {0.23F, 0.06F, 0.07F}, brass);
-    const Vector3 lamp = scene::bedside_lamp_local;
-    DrawCylinder({lamp.x, 0.98F, lamp.z}, 0.21F, 0.24F, 0.09F, 16, dark_wood);
-    DrawCylinder({lamp.x, 1.04F, lamp.z}, 0.045F, 0.055F, 0.49F, 16, brass);
-    DrawCylinder({lamp.x, 1.52F, lamp.z}, 0.19F, 0.33F, 0.34F, 18, {244, 179, 116, 255});
-
-    slab(wardrobe, 0.10F, 2.18F, walnut);
-    for (float x : {1.73F, 3.13F}) {
-        box({x, 1.20F, 1.64F}, {1.32F, 1.97F, 0.09F}, {147, 100, 103, 255});
-    }
-    for (float x : {2.25F, 2.59F}) {
-        box({x, 1.14F, 1.71F}, {0.06F, 0.28F, 0.11F}, brass);
-    }
-    rlPopMatrix();
-}
-
-void draw_kitchen() {
-    rlPushMatrix();
-    rlTranslatef(scene::kitchen_origin.x, 0, scene::kitchen_origin.y);
-    constexpr Color cabinets{93, 146, 130, 255};
-    constexpr Color counter{191, 176, 147, 255};
-    constexpr Color steel{177, 197, 200, 255};
-    slab(kitchen_counter, 0.10F, 0.88F, cabinets);
-    slab(kitchen_counter, 0.98F, 0.16F, counter);
-    for (float x : {5.08F, 6.1F, 7.12F, 8.14F}) {
-        box({x, 0.52F, 1.75F}, {0.92F, 0.72F, 0.09F}, cabinets);
-        box({x, 0.77F, 1.82F}, {0.30F, 0.055F, 0.10F}, steel);
-    }
-    box({5.44F, 1.15F, 1.06F}, {1.08F, 0.04F, 0.74F}, steel);
-    box({5.44F, 1.18F, 1.06F}, {0.77F, 0.02F, 0.46F}, base);
-    box({5.44F, 1.31F, 0.72F}, {0.075F, 0.29F, 0.075F}, steel);
-    box({5.44F, 1.43F, 0.81F}, {0.075F, 0.08F, 0.26F}, steel);
-
-    box({7.70F, 1.18F, 1.08F}, {1.52F, 0.09F, 0.93F}, base);
-    for (float x : {7.32F, 8.06F}) {
-        for (float z : {0.86F, 1.29F}) {
-            DrawCylinder({x, 1.23F, z}, 0.17F, 0.17F, 0.025F, 14, {83, 91, 101, 255});
-        }
-    }
-    slab(fridge, 0.09F, 2.24F, steel);
-    box({8.05F, 1.78F, 4.81F}, {1.25F, 1.03F, 0.08F}, {193, 212, 210, 255});
-    box({8.05F, 0.68F, 4.81F}, {1.25F, 1.10F, 0.08F}, {193, 212, 210, 255});
-    for (float y : {0.89F, 1.72F}) {
-        box({7.59F, y, 4.72F}, {0.07F, 0.33F, 0.13F}, base);
-    }
-
-    render::table(dining_table, 0.94F, walnut, dark_wood);
-    DrawCylinder({3.18F, 0.94F, 2.67F}, 0.28F, 0.18F, 0.13F, 18, {175, 130, 82, 255});
-    for (float x : {3.05F, 3.25F, 3.37F}) {
-        DrawSphere({x, 1.11F, 2.66F}, 0.12F, {203, 124, 76, 255});
-    }
-    render::table(dining_chair, 0.55F, cabinets, dark_wood);
-    slab({dining_chair.x, dining_chair.y + dining_chair.height - 0.13F,
-          dining_chair.width, 0.13F}, 0.55F, 0.64F, cabinets);
-
-    const Vector3 lamp = scene::kitchen_lamp_local;
-    DrawCylinder({lamp.x, lamp.y + 0.07F, lamp.z}, 0.31F, 0.57F, 0.27F, 20, steel);
-    DrawCylinder({lamp.x, lamp.y + 0.035F, lamp.z}, 0.43F, 0.43F, 0.035F, 20,
-                 {226, 239, 223, 255});
-    DrawCylinder({lamp.x, lamp.y + 0.32F, lamp.z}, 0.035F, 0.035F, 0.23F, 12, base);
-    rlPopMatrix();
-}
 
 }  // namespace
 
-bool Furniture::blocks(Vector2 position, float radius) {
-    if (scene::computer_desk.blocks(position, radius)) {
-        return true;
-    }
-    return std::ranges::any_of(furniture, [position, radius](Rectangle footprint) {
-        return CheckCollisionCircleRec(position, radius, footprint);
-    });
-}
+std::span<const Furniture> furnishings() { return furniture; }
 
-bool Furniture::blocks_light(Vector3 point, Vector3 opening) {
-    const Vector3 delta = Vector3Subtract(opening, point);
-    const float distance = Vector3Length(delta);
-    if (distance <= 0.0F) {
-        return false;
-    }
-    const Ray ray{point, Vector3Scale(delta, 1.0F / distance)};
-    if (scene::computer_desk.blocks_light(ray, distance)) {
-        return true;
-    }
-    return std::ranges::any_of(occluders, [&](BoundingBox bounds) {
-        const RayCollision hit = GetRayCollisionBox(ray, bounds);
-        return hit.hit && hit.distance < distance;
-    });
-}
-
-void Furniture::draw() {
-    slab(sofa, 0.13F, 0.42F, dark_fabric);
-    slab({sofa.x, sofa.y, sofa.width, 0.43F}, 0.33F, 0.89F, fabric);
-    for (float x : {sofa.x, sofa.x + sofa.width - 0.42F}) {
-        slab({x, sofa.y + 0.42F, 0.42F, sofa.height - 0.42F}, 0.40F, 0.47F, fabric);
-    }
-    for (float x : {-7.24F, -5.97F, -4.70F}) {
-        slab({x, -5.23F, 1.22F, 1.34F}, 0.52F, 0.23F, fabric);
-    }
-    box({-6.75F, 0.83F, -4.86F}, {0.62F, 0.19F, 0.55F}, {167, 107, 90, 255});
-
-    render::table(coffee_table, 0.63F, walnut, dark_wood);
-    box({-5.77F, 0.67F, -1.78F}, {0.57F, 0.08F, 0.39F}, {171, 114, 88, 255});
-    DrawCylinder({-4.91F, 0.63F, -1.81F}, 0.11F, 0.08F, 0.17F, 12, brass);
-
-    render::table(desk, 1.13F, walnut, dark_wood);
-    slab({6.65F, -5.54F, 1.03F, 1.47F}, 0.18F, 0.79F, dark_wood);
-    for (float y : {0.35F, 0.61F, 0.86F}) {
-        box({7.16F, y, -4.05F}, {0.89F, 0.20F, 0.10F}, walnut);
-        box({7.16F, y, -3.98F}, {0.30F, 0.055F, 0.10F}, brass);
-    }
-    box({5.83F, 1.18F, -4.57F}, {0.78F, 0.08F, 0.45F}, {196, 177, 144, 255});
-    const Vector3 lamp = scene::desk_lamp.position;
-    DrawCylinder({lamp.x, 1.13F, lamp.z}, 0.26F, 0.29F, 0.09F, 18, base);
-    DrawCylinder({lamp.x, 1.22F, lamp.z}, 0.055F, 0.055F, 0.53F, 12, brass);
-    DrawCylinder({lamp.x, 1.60F, lamp.z}, 0.21F, 0.37F, 0.34F, 18, {238, 174, 94, 255});
-
-    scene::computer_desk.draw();
-
-    const Vector3 standing = scene::floor_lamp.position;
-    DrawCylinder({standing.x, 0, standing.z}, 0.26F, lamp_base_radius, 0.09F, 18, base);
-    DrawCylinder({standing.x, 0.09F, standing.z}, 0.045F, 0.045F, 1.94F, 12, brass);
-    DrawCylinder({standing.x, 1.92F, standing.z}, 0.28F, 0.51F, 0.45F, 18, {247, 181, 99, 255});
-    render::table(chair, 0.63F, dark_fabric, dark_wood);
-    slab({chair.x, chair.y + chair.height - 0.16F, chair.width, 0.15F}, 0.63F, 0.72F, fabric);
-
-    slab({shelves.x, shelves.y, 0.16F, shelves.height}, 0.11F, 2.16F, dark_wood);
-    for (float z : {shelves.y, shelves.y + shelves.height - 0.16F}) {
-        slab({shelves.x, z, shelves.width, 0.16F}, 0.11F, 2.18F, walnut);
-    }
-    for (float y : {0.18F, 0.85F, 1.52F, 2.19F}) {
-        slab(shelves, y, 0.14F, walnut);
-    }
-    constexpr std::array book_colors{
-        Color{150, 88, 76, 255}, Color{96, 142, 128, 255}, Color{183, 142, 88, 255},
+void Furniture::draw() const {
+    const auto box = [this](float x, float y, float w, float h, Color color) {
+        DrawRectangleRec({_area.x + x, _area.y + y, w, h}, color);
     };
-    for (int row = 0; row < 3; ++row) {
-        for (int book = 0; book < 8; ++book) {
-            const float height = 0.35F + 0.08F * ((book + row) % 3);
-            box({-8.93F, 0.32F + row * 0.67F + height / 2,
-                 shelves.y + 0.5F + row * 0.34F + book * 0.28F},
-                {0.68F, height, 0.22F}, book_colors[(row * 2 + book) % book_colors.size()]);
-        }
+    const float w = _area.width;
+    const float h = _area.height;
+    box(4, 7, w, h, Color{28, 27, 39, 255});
+    box(0, 0, w, h, Color{36, 35, 45, 255});
+    box(2, 2, w - 4, h - 4, _tint);
+    box(2, 2, w - 4, 2, ColorBrightness(_tint, .22F));
+    switch (_kind) {
+        case Furnishing::sofa:
+            box(4, 4, w - 8, 15, ColorBrightness(_tint, -.22F));
+            for (int i = 0; i < 3; ++i) {
+                box(14 + i * 32.F, 19, 30, h - 24, ColorBrightness(_tint, .12F));
+            }
+            box(18, 19, 17, 15, {133, 121, 140, 255});
+            box(w - 36, 20, 17, 13, {120, 125, 152, 255});
+            break;
+        case Furnishing::bed:
+            box(5, 7, w - 10, h - 13, {156, 155, 159, 255});
+            for (float x : {11.F, 62.F}) {
+                box(x, 13, 44, 23, {193, 187, 191, 255});
+            }
+            box(5, 42, w - 10, h - 47, {88, 71, 99, 255});
+            box(5, 45, w - 10, 9, {132, 107, 136, 255});
+            break;
+        case Furnishing::desk:
+            box(8, 7, 55, 15, {32, 43, 54, 255});
+            box(11, 17, 49, 5, {121, 207, 186, 255});
+            box(30, 22, 8, 4, {66, 78, 88, 255});
+            box(14, 29, 45, 9, {52, 60, 72, 255});
+            for (int x = 16; x < 57; x += 5) {
+                box(static_cast<float>(x), 31, 3, 2, {113, 128, 136, 255});
+            }
+            break;
+        case Furnishing::stove:
+            for (float x : {.28F, .72F}) {
+                for (float y : {.28F, .72F}) {
+                    const Vector2 burner{_area.x + w * x, _area.y + h * y};
+                    DrawCircleV(burner, 6, {36, 40, 51, 255});
+                    DrawCircleLinesV(burner, 4, {83, 89, 106, 255});
+                }
+            }
+            break;
+        case Furnishing::counter:
+            box(7, 5, w - 14, h - 11, ColorBrightness(_tint, .18F));
+            box(41, 8, 34, 20, {38, 57, 66, 255});
+            box(44, 11, 28, 14, {96, 116, 125, 255});
+            box(57, 5, 2, 11, {196, 206, 208, 255});
+            break;
+        case Furnishing::fridge:
+            box(2, h * .65F, w - 4, 2, {61, 81, 96, 255});
+            box(7, 13, 3, 18, {208, 214, 211, 255});
+            break;
+        case Furnishing::cabinet:
+            box(w * .44F, h - 7, w * .12F, 3, {192, 171, 130, 255});
+            break;
+        case Furnishing::table:
+            DrawRectangleLinesEx({_area.x + 5, _area.y + 5, w - 10, h - 10}, 1, ColorBrightness(_tint, .14F));
+            break;
+        case Furnishing::chair:
+            box(4, 4, w - 8, h - 8, ColorBrightness(_tint, .12F));
+            break;
     }
-
-    slab(chest, 0.08F, 0.72F, dark_wood);
-    slab(chest, 0.80F, 0.13F, walnut);
-    for (float x : {6.81F, 8.29F}) {
-        box({x, 0.49F, 2.66F}, {0.12F, 0.74F, 0.07F}, brass);
-    }
-    box({7.55F, 0.53F, 2.70F}, {0.29F, 0.21F, 0.09F}, brass);
-    draw_bedroom();
-    draw_kitchen();
 }
 
-}  // namespace thiefs_road
+}  // namespace thiefs_road::scene

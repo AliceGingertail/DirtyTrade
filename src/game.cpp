@@ -1,161 +1,258 @@
-#include "game.hpp"
-#include "room_lights.hpp"
-#include "scene.hpp"
-
+#include "game.h"
 #include <raymath.h>
 
 #include <algorithm>
 #include <cmath>
 
 namespace thiefs_road {
+namespace {
+
+constexpr Color ink{10, 15, 25, 255};
+constexpr Color paper{232, 240, 240, 255};
+constexpr Color muted{151, 174, 193, 255};
+constexpr Color accent{103, 226, 195, 255};
+constexpr Color alert{255, 193, 160, 255};
+constexpr Color border{48, 69, 87, 255};
+constexpr Rectangle replay_button{303, 329, 354, 52};
+constexpr Rectangle menu_button{303, 389, 354, 44};
+
+void caption(const char* label, int y, int size, Color tint) {
+    const int x = (scene::width - MeasureText(label, size)) / 2;
+    DrawText(label, x + 1, y + 2, size, ink);
+    DrawText(label, x, y, size, tint);
+}
+
+void result_button(Rectangle bounds, const char* text, bool focused) {
+    const auto hover = CheckCollisionPointRec(GetMousePosition(), bounds);
+    DrawRectangleRec(bounds, hover || focused ? accent : Color{26, 42, 57, 255});
+    DrawRectangleLinesEx(bounds, 1, focused ? accent : border);
+    DrawText(text, int(bounds.x + (bounds.width - MeasureText(text, 18)) * .5F), int(bounds.y + 15),
+             18, hover || focused ? ink : paper);
+}
+
+}  // namespace
 
 Game::Game() {
-    SetConfigFlags(FLAG_MSAA_4X_HINT);
-    InitWindow(960, 600, "Thief's Road");
+    InitWindow(scene::width, scene::height, "Thief's Road");
+    if (!ready()) return;
     SetExitKey(KEY_NULL);
-    if (ready()) {
-        lighting_.emplace();
-        if (!lighting_->ready()) {
-            lighting_.reset();
-        }
 #ifndef __EMSCRIPTEN__
-        SetTargetFPS(60);
+    SetTargetFPS(60);
 #endif
-    }
+    _lighting.emplace();
+    follow(1);
 }
 
 Game::~Game() {
-    lighting_.reset();
-    if (ready()) {
-        CloseWindow();
-    }
+    _lighting.reset();
+    if (ready()) CloseWindow();
 }
 
-bool Game::ready() const {
-    return IsWindowReady();
-}
+bool Game::ready() const { return IsWindowReady(); }
 
 void Game::frame() {
-    if (playing_) {
-        if (IsKeyPressed(KEY_ESCAPE)) {
-            playing_ = false;
-            menu_.reset_focus();
-        } else {
-            const float elapsed = std::min(GetFrameTime(), 0.05F);
-            doors_.update(player_, elapsed);
-            update(elapsed);
-            constexpr float follow_rate = 7.0F;
-            follow_player(1.0F - std::exp(-follow_rate * elapsed));
-        }
-    } else if (menu_.update(settings_, lighting_.has_value())) {
-        camera_.fovy = settings_.wide_view ? 21.0F : 17.0F;
-        if (!has_started_) {
-            follow_player(1.0F);
-        }
-        playing_ = true;
-        has_started_ = true;
-    }
+    update(std::clamp(GetFrameTime(), 0.F, .04F));
     draw();
 }
 
-void Game::update(float elapsed) {
-    if (roll_remaining_ <= 0.0F) {
-        const Vector2 input{
-            static_cast<float>(IsKeyDown(KEY_D)) - static_cast<float>(IsKeyDown(KEY_A)),
-            static_cast<float>(IsKeyDown(KEY_S)) - static_cast<float>(IsKeyDown(KEY_W)),
-        };
-        const bool moving = input.x != 0.0F || input.y != 0.0F;
-        Vector3 direction{};
-        if (moving) {
-            const Vector3 down = Vector3Normalize({camera_offset.x, 0.0F, camera_offset.z});
-            const Vector3 right{down.z, 0.0F, -down.x};
-            direction = Vector3Normalize(
-                Vector3Add(Vector3Scale(right, input.x), Vector3Scale(down, input.y)));
-            heading_ = std::atan2(direction.x, direction.z) * RAD2DEG;
-        }
+void Game::reset() {
+    _level.reset();
+    _player.reset();
+    _guard.reset();
+    _bag.reset();
+    _target.reset();
+    _phase = Phase::heist;
+    _at_car = true;
+    _visible = false;
+    _doors_open = false;
+    _drop_blocked = false;
+    _gullwing = 0;
+    _elapsed = 0;
+    follow(1);
+}
 
-        if (!IsKeyPressed(KEY_SPACE)) {
-            constexpr float walk_speed = 5.0F;
-            if (moving) {
-                move(Vector3Scale(direction, walk_speed * elapsed));
+void Game::update(float seconds) {
+    const bool escape = IsKeyPressed(KEY_ESCAPE);
+    const bool lighting_available = _lighting && _lighting->ready();
+    switch (_phase) {
+        case Phase::menu:
+            if (_menu.update(_settings, lighting_available)) reset();
+            break;
+        case Phase::pause:
+            if (escape || _menu.update(_settings, lighting_available)) {
+                _phase = Phase::heist;
+                follow(1);
             }
-            return;
+            break;
+        case Phase::heist:
+            if (escape) {
+                _menu.reset_focus();
+                _phase = Phase::pause;
+            } else if (IsKeyPressed(KEY_I) && !_player.rolling()) {
+                _drop_blocked = false;
+                _phase = Phase::inventory;
+            } else {
+                update_heist(seconds);
+            }
+            break;
+        case Phase::inventory:
+            if (escape || IsKeyPressed(KEY_I)) {
+                _phase = Phase::heist;
+            } else if (IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_DOWN)) {
+                _bag.select(IsKeyPressed(KEY_DOWN) ? 1 : -1);
+                _drop_blocked = false;
+            } else if (IsKeyPressed(KEY_G)) {
+                _drop_blocked = !_bag.drop(_player.position(), _player.facing(), _level.blocks());
+            }
+            break;
+        case Phase::caught:
+            _elapsed += seconds;
+            if (_elapsed >= .68F) finish(false);
+            break;
+        case Phase::extracting:
+            _elapsed += seconds;
+            if (!_doors_open && _elapsed >= .68F) _doors_open = true;
+            if (_doors_open && _gullwing <= 0) finish(true);
+            break;
+        case Phase::result: {
+            if (IsKeyPressed(KEY_TAB) || IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_DOWN)) {
+                _result_menu_selected = !_result_menu_selected;
+            }
+            const bool click = IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+            const bool confirm = IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE);
+            const Vector2 mouse = GetMousePosition();
+            if (escape || (confirm && _result_menu_selected) || (click && CheckCollisionPointRec(mouse, menu_button))) {
+                _phase = Phase::menu;
+                _menu.reset_focus();
+            } else if (confirm || (click && CheckCollisionPointRec(mouse, replay_button))) {
+                reset();
+            }
+            break;
         }
-        roll_remaining_ = roll_duration;
     }
 
-    constexpr float roll_speed = 10.0F;
-    const float roll_elapsed = std::min(elapsed, roll_remaining_);
-    const float heading = heading_ * DEG2RAD;
-    const Vector3 direction{std::sin(heading), 0.0F, std::cos(heading)};
-    // Sample the collision path at intervals shorter than the player radius.
-    const float distance = roll_speed * roll_elapsed;
-    const int steps = std::max(1, static_cast<int>(std::ceil(distance / (scene::player_radius / 2))));
-    const Vector3 step = Vector3Scale(direction, distance / steps);
-    for (int i = 0; i < steps; ++i) {
-        move(step);
-    }
-    roll_remaining_ -= roll_elapsed;
-}
-
-void Game::move(Vector3 step) {
-    // Resolve each axis separately so the player can slide along edges.
-    const Vector3 along_x{player_.x + step.x, player_.y, player_.z};
-    if (scene::can_stand(along_x) && !doors_.blocks(along_x)) {
-        player_.x = along_x.x;
-    }
-    const Vector3 along_z{player_.x, player_.y, player_.z + step.z};
-    if (scene::can_stand(along_z) && !doors_.blocks(along_z)) {
-        player_.z = along_z.z;
+    if (_phase == Phase::heist || _phase == Phase::extracting) {
+        const float target = _phase == Phase::extracting ? (_doors_open ? 0.F : 1.F) : (_doors_open ? 1.F : 0.F);
+        _gullwing += std::clamp(target - _gullwing, -seconds / .62F, seconds / .62F);
     }
 }
 
-void Game::follow_player(float blend) {
-    const Vector3 focus{player_.x, player_.y + 0.9F, player_.z};
-    camera_.target = Vector3Lerp(camera_.target, focus, blend);
-    camera_.position = Vector3Add(camera_.target, camera_offset);
+void Game::update_heist(float seconds) {
+    const Vector2 input{float(IsKeyDown(KEY_D)) - float(IsKeyDown(KEY_A)),
+                        float(IsKeyDown(KEY_S)) - float(IsKeyDown(KEY_W))};
+    _level.update_doors(_player.position(), seconds);
+    _player.update(input, IsKeyPressed(KEY_SPACE), seconds, _bag.weight(), _level.blocks());
+    const Vector2 position = _player.position();
+    const auto updated_blocks = _level.blocks();
+    const bool in_light = render::Lighting::lit(position, updated_blocks, _bag.powered(Item::lamp), _bag.powered(Item::computer));
+    follow(1 - std::exp(-8 * seconds));
+    if (_guard.update(seconds, _player, in_light, updated_blocks)) {
+        _phase = Phase::caught;
+        _elapsed = 0;
+        return;
+    }
+    _visible = !_player.rolling() && (in_light || _guard.sees(position, updated_blocks));
+    _at_car = !_player.rolling() && Vector2Distance(position, scene::spawn) <= 51;
+    _target = !_player.rolling() && !_at_car ? _bag.nearby(position, updated_blocks) : std::nullopt;
+    if (!IsKeyPressed(KEY_E)) return;
+    if (_target) {
+        _bag.take(*_target);
+        _target.reset();
+    } else if (_at_car) {
+        if (_bag.weight() == 0) {
+            _doors_open = !_doors_open;
+        } else {
+            _phase = Phase::extracting;
+            _doors_open = _gullwing >= .99F;
+            _elapsed = 0;
+        }
+    }
 }
 
-void Game::draw() const {
+void Game::follow(float blend) {
+    _camera.zoom = _settings._wide_view ? .87F : 1.15F;
+    const Vector2 half_view = Vector2Scale(_camera.offset, 1 / _camera.zoom);
+    const Vector2 position = _player.position();
+    const Vector2 next{
+        std::clamp(position.x, 12 + half_view.x, 1288 - half_view.x),
+        std::clamp(position.y + 36, 65 + half_view.y, 978 - half_view.y),
+    };
+    _camera.target = Vector2Lerp(_camera.target, next, blend);
+}
+
+void Game::finish(bool escaped) {
+    _recovered = escaped;
+    _result_value = escaped ? _bag.value() : 0;
+    _score += _result_value;
+    _phase = Phase::result;
+    _result_menu_selected = false;
+}
+
+void Game::draw() {
+    const bool front = _phase == Phase::menu || _phase == Phase::pause;
+    const bool use_lighting = _settings._lighting && _lighting && _lighting->ready();
+    if (!front && use_lighting) {
+        _lighting->composite(_camera, _level.blocks(), _player, _guard, _bag.powered(Item::lamp), _bag.powered(Item::computer));
+    }
     BeginDrawing();
-    ClearBackground({15, 20, 27, 255});
-    if (playing_) {
-        draw_game();
+    ClearBackground(ink);
+    if (front) {
+        _menu.draw(_settings, _phase == Phase::pause, _lighting && _lighting->ready());
     } else {
-        menu_.draw(settings_, has_started_, lighting_.has_value());
+        BeginMode2D(_camera);
+        _level.draw_floor();
+        _level.draw_objects(_gullwing);
+        _bag.draw_items(_target);
+        _player.draw(_phase == Phase::caught ? std::clamp((_elapsed - .16F) / .48F, 0.F, 1.F) :
+                     _phase == Phase::result && !_recovered ? 1.F : 0.F);
+        _guard.draw();
+        EndMode2D();
+        if (use_lighting) _lighting->apply();
+        if (_phase == Phase::result) {
+            draw_results();
+        } else {
+            draw_hud();
+        }
     }
     EndDrawing();
 }
 
-void Game::draw_game() const {
-    PlayerPose pose{player_, heading_};
-    if (roll_remaining_ > 0.0F) {
-        pose.roll_progress = 1.0F - roll_remaining_ / roll_duration;
+void Game::draw_hud() const {
+    constexpr const char* patrol[]{"PATROL", "SPOTTED", "SEARCHING"};
+    const char* status = TextFormat("%s   /   %s   /   %d kg   /   LOOT $%d", _visible ? "VISIBLE" : "HIDDEN",
+                                    patrol[static_cast<int>(_guard.mode())], _bag.weight(), _bag.value());
+    DrawText(status, 25, 22, 16, ink);
+    DrawText(status, 24, 21, 16, _visible ? alert : accent);
+    DrawRectangle(24, 47, 152, 7, {27, 46, 61, 255});
+    DrawRectangle(24, 47, int(_player.stamina() * 152), 7, accent);
+    if (_phase == Phase::inventory) {
+        _bag.draw_panel(_drop_blocked);
+        return;
     }
-    if (settings_.lighting && lighting_) {
-        lighting_->draw(camera_, pose, doors_);
-    } else {
-        BeginMode3D(camera_);
-        scene::draw(camera_, pose, doors_);
-        EndMode3D();
+    if (_phase == Phase::caught) {
+        caption("CAUGHT", 529, 20, alert);
+    } else if (_phase == Phase::extracting) {
+        caption("EXTRACTING", 529, 20, accent);
+    } else if (_at_car) {
+        caption(_bag.weight() ? "E   Extract with the loot" : "E   Operate the doors", 529, 20, accent);
+    } else if (_target) {
+        const auto& item = _bag.get(*_target);
+        caption(TextFormat("E   Take %s    %d kg / $%d", item._name, item._kilograms, item._dollars), 529, 20, accent);
     }
+    if (_settings._show_controls) {
+        DrawText("WASD  Move    SPACE  Roll    E  Interact    I  Inventory    ESC  Pause", 24, 568, 16, muted);
+    }
+}
 
-    DrawText("THIEF'S ROAD", 24, 22, 24, RAYWHITE);
-    const auto exposure = scene::exposure_at(pose, doors_);
-    const bool visible = exposure == scene::Exposure::visible;
-    const char* status = exposure == scene::Exposure::hidden ? "HIDDEN" :
-                         visible ? "VISIBLE" : "IN SHADOW";
-    Color status_color = visible ? Color{255, 201, 111, 255} : Color{154, 185, 218, 255};
-    if (exposure == scene::Exposure::hidden) {
-        status_color = {103, 226, 195, 255};
-    }
-    const int status_left = GetScreenWidth() - 172;
-    DrawRectangle(status_left, 17, 148, 32, {20, 29, 42, 255});
-    DrawCircle(status_left + 15, 33, 4.0F, status_color);
-    DrawText(status, status_left + 27, 25, 16, status_color);
-    if (settings_.show_controls) {
-        DrawText("WASD  Move   /   SPACE  Roll   /   ESC  Menu", 24, GetScreenHeight() - 34, 16, LIGHTGRAY);
-    }
+void Game::draw_results() const {
+    DrawRectangle(0, 0, scene::width, scene::height, Fade(ink, .55F));
+    DrawRectangle(275, 163, 410, 295, {13, 23, 35, 255});
+    DrawRectangleLines(275, 163, 410, 295, border);
+    DrawText(_recovered ? "EXTRACTED" : "CAUGHT", 303, 196, 39, _recovered ? paper : alert);
+    DrawText(TextFormat("Loot recovered: $%d", _result_value), 303, 256, 19, muted);
+    DrawText(TextFormat("Session score: $%d", _score), 303, 283, 19, muted);
+    result_button(replay_button, "New run", !_result_menu_selected);
+    result_button(menu_button, "Main menu", _result_menu_selected);
 }
 
 }  // namespace thiefs_road

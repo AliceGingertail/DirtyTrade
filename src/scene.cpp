@@ -1,261 +1,263 @@
-#include "scene.hpp"
-#include "draw_primitives.hpp"
-#include "entities/doors.hpp"
-#include "furnitures/furniture.hpp"
-#include "room_lights.hpp"
-#include "yard.hpp"
+#include "scene.h"
 
+#include "furnitures/furniture.h"
 #include <raymath.h>
-#include <rlgl.h>
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 
 namespace thiefs_road::scene {
 namespace {
 
-using render::box;
-using render::slab;
+constexpr Rectangle lounge{322, 388, 656, 230};
+constexpr Rectangle bedroom{322, 630, 317, 196};
+constexpr Rectangle kitchen{651, 630, 327, 196};
+constexpr Rectangle path{612, 253, 62, 138};
+constexpr Rectangle walls[]{
+    {310, 376, 302, 12}, {674, 376, 316, 12}, {310, 388, 12, 307}, {310, 759, 12, 67},
+    {978, 388, 12, 62}, {978, 514, 12, 312}, {310, 826, 680, 12}, {322, 618, 139, 12},
+    {517, 618, 213, 12}, {808, 618, 170, 12}, {639, 630, 12, 196},
+};
+constexpr Rectangle windows[]{{310, 695, 12, 64}, {978, 450, 12, 64}};
+constexpr Rectangle fence[]{
+    {144, 305, 462, 7}, {680, 305, 476, 7}, {144, 312, 7, 628}, {1149, 312, 7, 628}, {151, 933, 998, 7},
+};
 
-constexpr Color walnut{124, 84, 66, 255};
-constexpr Color brass{224, 172, 100, 255};
-constexpr Color wall{81, 102, 117, 255};
-constexpr Color base{38, 48, 65, 255};
+Vector2 local(Vector2 point, const Block& block) {
+    const Vector2 offset = Vector2Subtract(point, {block._area.x, block._area.y});
+    return block._angle == 0 ? offset : Vector2Rotate(offset, -block._angle);
+}
 
-void draw_floor() {
-    box({0, -0.26F, (front_edge - half_depth) / 2},
-        {2 * half_width + 0.8F, 0.5F, front_edge + half_depth + 0.8F}, base);
-    constexpr std::array planks{
-        Color{91, 69, 64, 255}, Color{101, 75, 66, 255},
-        Color{94, 70, 63, 255}, Color{110, 82, 71, 255},
-    };
-    for (int row = 0; row < 20; ++row) {
-        const float z = -half_depth + row * 0.7F + 0.35F;
-        const float offset = (row % 3) * 0.65F;
-        for (int column = 0; column <= 8; ++column) {
-            const float edge = -half_width + column * 2.5F - offset;
-            const float start = std::max(-half_width, edge);
-            const float end = std::min(half_width, edge + 2.5F);
-            if (end > start) {
-                DrawPlane({(start + end) / 2, 0, z}, {end - start - 0.025F, 0.678F},
-                          planks[(row * 3 + column * 7) % planks.size()]);
-            }
-        }
-    }
-
-    slab({-8.3F, -4.55F, 6.05F, 5.35F}, 0.003F, 0.02F, {39, 67, 91, 255});
-    slab({-8.08F, -4.33F, 5.61F, 4.91F}, 0.024F, 0.006F, {53, 87, 107, 255});
-
-    constexpr std::array bedroom_planks{
-        Color{108, 76, 80, 255}, Color{118, 84, 86, 255}, Color{100, 71, 76, 255},
-    };
-    for (int row = 0; row < 10; ++row) {
-        const float z = bedroom_origin.y + (row + 0.5F) * 0.7F;
-        for (int column = 0; column < 4; ++column) {
-            const float x = bedroom_origin.x + (column + 0.5F) * 2.5F;
-            DrawPlane({x, 0, z}, {2.475F, 0.675F}, bedroom_planks[(row + column * 2) % 3]);
-        }
-    }
-    slab(place(Rectangle{2.0F, 1.15F, 5.20F, 4.20F}, bedroom_origin), 0.003F, 0.028F, {76, 59, 91, 255});
-    slab(place(Rectangle{2.24F, 1.39F, 4.72F, 3.72F}, bedroom_origin), 0.032F, 0.010F, {105, 78, 111, 255});
-
-    constexpr Color pale_tile{112, 137, 139, 255};
-    constexpr Color dark_tile{77, 102, 110, 255};
-    for (int z = 0; z < 7; ++z) {
-        for (int x = 0; x < 10; ++x) {
-            DrawPlane({kitchen_origin.x + x + 0.5F, 0, kitchen_origin.y + z + 0.5F}, {0.974F, 0.974F},
-                      (x + z) % 2 == 0 ? pale_tile : dark_tile);
+void planks(Rectangle area, Color floor) {
+    DrawRectangleRec(area, floor);
+    const Color grain = ColorBrightness(floor, -.15F);
+    const int left = static_cast<int>(area.x);
+    const int right = static_cast<int>(area.x + area.width);
+    for (int y = static_cast<int>(area.y) + 11; y < area.y + area.height; y += 11) {
+        DrawLine(left, y, right, y, grain);
+        for (int x = left + 8 + (y * 17) % 57; x < right; x += 69) {
+            DrawLine(x, y - 10, x, y, grain);
         }
     }
 }
 
-void draw_window_wall(const Window& window, float left, float right, DrawPass pass,
-                      float opacity, Color body = wall) {
-    constexpr float wall_height = 2.65F;
-    const float sill = window.center.y - window_half_size.y;
-    const float lintel = window.center.y + window_half_size.y;
-    const float origin = window.center.x * window.across.x + window.center.z * window.across.z;
-    const auto piece = [&](float across, float y, float depth, Vector3 size, Color color) {
-        const Vector3 world_size{
-            size.x * window.across.x + size.z * window.inward.x,
-            size.y,
-            size.x * window.across.z + size.z * window.inward.z,
-        };
-        box(window_point(window, across, y - window.center.y, depth), world_size, Fade(color, opacity));
-    };
-    const auto section = [&](float start, float end, float bottom, float top) {
-        piece((start + end) / 2, (bottom + top) / 2, -window_depth / 2,
-              {end - start, top - bottom, window_depth}, body);
-    };
-
-    section(left - origin, right - origin, 0, sill);
-    section(left - origin, right - origin, lintel, wall_height);
-    section(left - origin, -window_half_size.x, sill, lintel);
-    section(window_half_size.x, right - origin, sill, lintel);
-
-    const float width = 2 * window_half_size.x;
-    const float height = 2 * window_half_size.y;
-    constexpr Color frame{91, 108, 121, 255};
-    constexpr Color glass{86, 145, 193, 255};
-    if (pass == DrawPass::color) {
-        for (float side : {-1.0F, 1.0F}) {
-            piece(side * (window_half_size.x / 2 + window_divider_width / 4),
-                  window.center.y, -window_depth / 2,
-                  {window_half_size.x - window_divider_width / 2, height, pane_thickness}, glass);
-        }
-        piece(0.13F, window.center.y - 0.12F, 0.14F, {0.05F, 0.17F, 0.06F}, brass);
+void rug(Rectangle area, Color wool, Color thread) {
+    DrawRectangleRec(area, wool);
+    DrawRectangleLinesEx({area.x + 3, area.y + 3, area.width - 6, area.height - 6}, 2, thread);
+    for (int y = static_cast<int>(area.y + 10); y < area.y + area.height - 8; y += 8) {
+        DrawLine(static_cast<int>(area.x + 8), y, static_cast<int>(area.x + area.width - 8), y, ColorBrightness(wool, .09F));
     }
-    for (float side : {-1.0F, 1.0F}) {
-        piece(side * window_half_size.x, window.center.y, 0.05F,
-              {0.11F, height + 0.14F, 0.15F}, frame);
-        piece(0, window.center.y + side * window_half_size.y, 0.05F,
-              {width + 0.13F, 0.11F, 0.15F}, frame);
-    }
-    piece(0, window.center.y, 0.05F, {window_divider_width, height, 0.11F}, frame);
-    piece(0, sill - 0.05F, 0.16F, {width + 0.28F, 0.09F, 0.35F}, {115, 139, 151, 255});
 }
 
-float wall_opacity(BoundingBox wall_volume, Vector3 feet, Vector3 toward_camera) {
-    const Vector3 across = Vector3Normalize({toward_camera.z, 0, -toward_camera.x});
-    constexpr std::array heights{0.25F, 0.88F, 1.51F};
-    constexpr std::array widths{-0.18F, 0.0F, 0.18F};
-    int blocked = 0;
-    // Sample the projected silhouette so a wall behind or beside it stays opaque.
-    for (float height : heights) {
-        for (float width : widths) {
-            const Vector3 point = Vector3Add({feet.x, feet.y + height, feet.z},
-                                             Vector3Scale(across, width));
-            const RayCollision hit = GetRayCollisionBox({point, toward_camera}, wall_volume);
-            blocked += hit.hit && hit.distance > 0.0F;
+void draw_car(float lift) {
+    constexpr Vector2 rear_top{553, 219}, rear_bottom{553, 245};
+    constexpr Vector2 nose_top{682, 220}, nose_bottom{682, 244};
+    DrawRectangleRounded({559, 216, 124, 41}, .3F, 8, {35, 40, 57, 255});
+    for (int x : {569, 655}) {
+        for (int y : {209, 250}) {
+            DrawRectangle(x, y, 19, 6, {37, 46, 61, 255});
         }
     }
-    return 1.0F - static_cast<float>(blocked) / (heights.size() * widths.size());
-}
-
-void draw_walls(DrawPass pass, Vector3 feet, Vector3 toward_camera, bool translucent) {
-    const auto draw_group = [&](Rectangle bounds, auto draw_geometry,
-                                float bottom = 0.0F, float top = partition_height + 0.06F) {
-        const BoundingBox volume{
-            {bounds.x, bottom, bounds.y},
-            {bounds.x + bounds.width, top, bounds.y + bounds.height},
-        };
-        const float opacity = pass == DrawPass::shadows ? 1.0F : wall_opacity(volume, feet, toward_camera);
-        if (opacity > 0.0F && (opacity < 1.0F) == translucent) {
-            draw_geometry(opacity);
-        }
-    };
-    const auto solid_wall = [&](Rectangle bounds, Color body = wall) {
-        draw_group(bounds, [&](float opacity) {
-            slab(bounds, 0, partition_height, Fade(body, opacity));
-            slab(bounds, partition_height, 0.06F, Fade(base, opacity));
-        });
-    };
-
-    constexpr Rectangle rear_left{-half_width - window_depth, -half_depth - window_depth,
-                                   half_width + window_depth - entry_door_half_width, window_depth};
-    draw_group(rear_left, [&](float opacity) {
-        draw_window_wall(windows[0], rear_left.x, -entry_door_half_width, pass, opacity);
-        slab({-half_width, -half_depth, half_width - entry_door_half_width, 0.10F},
-             0, 0.23F, Fade(base, opacity));
-    });
-    solid_wall({entry_door_half_width, -half_depth - window_depth,
-                half_width + window_depth - entry_door_half_width, window_depth});
-    draw_group({-half_width - window_depth, -half_depth, window_depth, 2 * half_depth},
-               [&](float opacity) {
-        draw_window_wall(windows[1], -half_depth, half_depth, pass, opacity);
-        slab({-half_width, -half_depth, 0.10F, 2 * half_depth}, 0, 0.23F, Fade(base, opacity));
-    });
-
-    draw_group({-half_width - window_depth, half_depth, window_depth, front_edge - half_depth},
-               [&](float opacity) {
-        draw_window_wall(windows[2], half_depth, front_edge, pass, opacity, {109, 93, 116, 255});
-    });
-    for (const auto& partition : partitions) {
-        solid_wall(partition);
+    const Vector2 body[]{rear_bottom, {566, 252}, {664, 252}, nose_bottom, nose_top, {664, 212}, {566, 212}, rear_top};
+    DrawTriangleFan(body, 8, {165, 173, 184, 255});
+    for (int i = 0; i < 8; ++i) {
+        DrawLineEx(body[i], body[(i + 1) % 8], 2, {88, 100, 118, 255});
     }
-    for (const Rectangle opening : openings) {
-        draw_group(opening, [&](float opacity) {
-            slab(opening, door_height, partition_height - door_height, Fade(wall, opacity));
-        }, door_height, partition_height);
-        for (float side : {opening.x, opening.x + opening.width}) {
-            const float outside = side == opening.x ? -0.16F : 0.0F;
-            const Rectangle jamb{side + outside, opening.y - 0.04F, 0.16F, opening.height + 0.08F};
-            draw_group(jamb, [&](float opacity) {
-                slab(jamb, 0, door_height, Fade(walnut, opacity));
-            }, 0, door_height);
-        }
-        if (pass == DrawPass::color && !translucent) {
-            slab(opening, 0.002F, 0.018F, walnut);
-        }
+    DrawRectangle(561, 218, 31, 28, {77, 87, 104, 255});
+    for (int x = 563; x < 589; x += 5) {
+        DrawRectangle(x, 219, 2, 26, {121, 129, 141, 255});
     }
-    solid_wall({half_width, -half_depth, window_depth, 2 * half_depth});
-    solid_wall({half_width, half_depth, window_depth, front_edge - half_depth}, {91, 119, 124, 255});
-    solid_wall({-half_width - window_depth, front_edge, half_width + window_depth, window_depth},
-               {109, 93, 116, 255});
-    solid_wall({0, front_edge, half_width + window_depth, window_depth}, {91, 119, 124, 255});
+    DrawRectangle(617, 219, 33, 26, {53, 71, 88, 255});
+    DrawRectangle(643, 218, 12, 28, {99, 128, 149, 255});
+    DrawRectangle(657, 220, 19, 24, {192, 198, 201, 255});
+    for (int side : {-1, 1}) {
+        const float reach = 9 + lift * 17;
+        const float y = 232 + side * (9 + reach * .5F);
+        DrawRectangleRec({598 + lift * 2, y - reach * .5F, 37, reach}, {194, 200, 206, 255});
+        DrawLineEx({602, y}, {632, y}, 3, {89, 111, 131, 255});
+        DrawLineEx({680, 232.F + side * 6}, {680, 232.F + side * 11}, 3, {248, 237, 191, 255});
+        DrawLineEx({555, 232.F + side * 6}, {555, 232.F + side * 11}, 3, {236, 124, 119, 255});
+    }
+    DrawRectangle(606, 223, 23, 18, {171, 181, 190, 255});
+    DrawRectangleLines(606, 223, 23, 18, {201, 208, 210, 255});
 }
 
 }  // namespace
 
-bool can_stand(Vector3 feet) {
-    constexpr float fence_clearance = yard_fence_thickness + player_radius;
-    if (std::abs(feet.x) > yard_half_width - fence_clearance ||
-        feet.z < yard_back + fence_clearance || feet.z > yard_front - fence_clearance) {
-        return false;
+std::array<Vector2, 4> corners(const Block& block) {
+    std::array<Vector2, 4> points{{{}, {block._area.width, 0}, {block._area.width, block._area.height}, {0, block._area.height}}};
+    for (Vector2& point : points) {
+        point = Vector2Add(Vector2Rotate(point, block._angle), {block._area.x, block._area.y});
     }
-    const Vector2 position{feet.x, feet.z};
-    const auto touches = [position](Rectangle wall) {
-        return CheckCollisionCircleRec(position, player_radius, wall);
-    };
-    return !std::ranges::any_of(exterior_walls, touches) &&
-           !std::ranges::any_of(partitions, touches) &&
-           !Furniture::blocks(position, player_radius) && !yard::blocks(position);
+    return points;
 }
 
-bool walls_block_light(Vector3 point, Vector3 source) {
-    const Vector3 delta = Vector3Subtract(source, point);
-    const float distance = Vector3Length(delta);
-    const Ray ray{point, Vector3Scale(delta, 1.0F / distance)};
-    const auto intersects = [&](Rectangle section, float bottom) {
-        const BoundingBox bounds{
-            {section.x, bottom, section.y},
-            {section.x + section.width, partition_height, section.y + section.height},
-        };
-        const RayCollision hit = GetRayCollisionBox(ray, bounds);
-        return hit.hit && hit.distance < distance;
+bool overlaps(Vector2 point, float radius, const Block& block) {
+    const Vector2 offset = local(point, block);
+    return CheckCollisionCircleRec(offset, radius, {0, 0, block._area.width, block._area.height});
+}
+
+float trace(Vector2 point, Vector2 direction, float reach, const Block& block) {
+    const Vector2 origin = local(point, block);
+    const Vector2 ray = block._angle == 0 ? direction : Vector2Rotate(direction, -block._angle);
+    float entry = 0;
+    float exit = reach;
+    const auto slab = [&entry, &exit](float start, float delta, float edge) {
+        if (std::abs(delta) < .00001F) {
+            return start >= 0 && start <= edge;
+        }
+        const float first = -start / delta;
+        const float second = (edge - start) / delta;
+        const auto [low, high] = std::minmax(first, second);
+        entry = std::max(entry, low);
+        exit = std::min(exit, high);
+        return entry <= exit;
     };
-    const bool crosses_exterior = is_outdoors(point) != is_outdoors(source);
-    return (crosses_exterior && std::ranges::any_of(exterior_walls, [&](Rectangle wall) {
-        return intersects(wall, 0);
-    })) || std::ranges::any_of(partitions, [&](Rectangle partition) {
-        return intersects(partition, 0);
-    }) || std::ranges::any_of(openings, [&](Rectangle opening) {
-        return intersects(opening, door_height);
+    return slab(origin.x, ray.x, block._area.width) && slab(origin.y, ray.y, block._area.height) ? entry : reach;
+}
+
+bool clear(Vector2 from, Vector2 to, std::span<const Block> blocks, bool walls_only) {
+    const Vector2 offset = Vector2Subtract(to, from);
+    const float distance = Vector2Length(offset);
+    if (distance < .001F) {
+        return true;
+    }
+    const Vector2 ray = Vector2Scale(offset, 1 / distance);
+    return std::ranges::none_of(blocks, [&](const Block& block) {
+        return !(walls_only && block._surface == Surface::furniture) && trace(from, ray, distance, block) < distance - .1F;
     });
 }
 
-void draw(Camera3D camera, const PlayerPose& player, const Doors& doors, DrawPass pass) {
-    const Vector3 toward_camera = Vector3Normalize(Vector3Subtract(camera.position, camera.target));
-    if (pass == DrawPass::color) {
-        draw_floor();
-    } else {
-        // The invisible roof shades the yard without obstructing the overhead view.
-        slab(house_footprint, partition_height, 0.06F, base);
+Vector2 move(Vector2 point, Vector2 step, float radius, std::span<const Block> blocks) {
+    const auto open = [&](Vector2 candidate) {
+        return std::ranges::none_of(blocks, [&](const Block& block) { return overlaps(candidate, radius, block); });
+    };
+    if (const Vector2 horizontal{point.x + step.x, point.y}; open(horizontal)) {
+        point.x = horizontal.x;
     }
-    yard::draw(pass == DrawPass::color);
-    draw_walls(pass, player.feet, toward_camera, false);
-    Furniture::draw();
-    doors.draw();
-    Player::draw(player);
+    if (const Vector2 vertical{point.x, point.y + step.y}; open(vertical)) {
+        point.y = vertical.y;
+    }
+    return point;
+}
 
-    if (pass == DrawPass::color) {
-        rlDrawRenderBatchActive();
-        rlDisableDepthMask();
-        draw_walls(pass, player.feet, toward_camera, true);
-        rlDrawRenderBatchActive();
-        rlEnableDepthMask();
+Level::Level() {
+    _blocks.reserve(48);
+    for (const Rectangle wall : walls) _blocks.push_back({wall, Surface::wall});
+    for (const Rectangle window : windows) _blocks.push_back({window, Surface::glass});
+    for (const Rectangle railing : fence) _blocks.push_back({railing, Surface::boundary});
+    for (const Rectangle edge : {Rectangle{0, 55, 1300, 20}, {0, 965, 1300, 20}, {0, 75, 20, 890}, {1280, 75, 20, 890}}) {
+        _blocks.push_back({edge, Surface::boundary});
     }
+    for (const auto& furniture : furnishings()) _blocks.push_back({furniture._area, Surface::furniture});
+    _blocks.push_back({{556, 214, 124, 36}, Surface::furniture});
+    _static_count = _blocks.size();
+    update_colliders();
+}
+
+void Level::reset() {
+    for (auto& door : _doors) door._angle = 0;
+    update_colliders();
+}
+
+void Level::update_doors(Vector2 player, float seconds) {
+    for (auto& door : _doors) {
+        const Vector2 center{door._hinge.x + door._width * .5F, door._hinge.y};
+        const bool open = Vector2Distance(player, center) < 70;
+        const float difference = (open ? PI * .5F : 0.F) - door._angle;
+        door._angle += std::clamp(difference, -5.8F * seconds, 5.8F * seconds);
+    }
+    update_colliders();
+}
+
+void Level::update_colliders() {
+    _blocks.resize(_static_count);
+    for (const auto& door : _doors) {
+        const Vector2 origin = Vector2Add(door._hinge, Vector2Rotate({0, -5}, door._angle));
+        _blocks.push_back({{origin.x, origin.y, door._width, 10}, Surface::wall, door._angle});
+    }
+}
+
+void Level::draw_floor() const {
+    DrawRectangle(-700, -700, 2700, 2400, {30, 44, 57, 255});
+    DrawRectangle(0, 75, 1300, 890, {45, 63, 75, 255});
+    DrawRectangle(0, 103, 1300, 189, {96, 107, 122, 255});
+    DrawRectangle(0, 130, 1300, 125, {60, 70, 86, 255});
+    DrawRectangle(0, 128, 1300, 2, {138, 150, 155, 255});
+    DrawRectangle(0, 255, 1300, 2, {138, 150, 155, 255});
+    for (int x = 18; x < 1300; x += 92) DrawRectangle(x, 188, 50, 3, {176, 154, 120, 255});
+    for (int x = 0; x < 1300; x += 39) {
+        DrawLine(x, 108, x, 127, {76, 90, 107, 255});
+        DrawLine(x, 260, x, 287, {76, 90, 107, 255});
+    }
+    for (int y = 142; y < 246; y += 17) DrawRectangle(756, y, 35, 7, {146, 153, 167, 255});
+    DrawRectangleLinesEx({532, 213, 178, 39}, 2, {116, 123, 138, 255});
+    DrawRectangle(151, 312, 998, 621, {65, 87, 93, 255});
+    DrawRectangleLines(156, 318, 986, 609, {53, 76, 80, 255});
+    DrawRectangle(286, 352, 728, 512, {83, 100, 105, 255});
+    DrawRectangle(297, 363, 706, 490, {66, 83, 93, 255});
+    DrawRectangleRec(path, {116, 128, 141, 255});
+    for (int y = 262; y < 380; y += 19) DrawLine(612, y, 673, y, {83, 99, 110, 255});
+    for (int i = 0; i < 310; ++i) {
+        const int x = 153 + (i * 181) % 994;
+        const int y = 313 + (i * 113) % 618;
+        if ((x < 286 || x > 1014 || y < 352 || y > 864) && !CheckCollisionPointRec({float(x), float(y)}, path)) {
+            DrawLine(x, y, x + 3 + i % 7, y - 2 - i % 3, i % 4 == 0 ? Color{80, 101, 98, 255} : Color{54, 76, 83, 255});
+        }
+    }
+    constexpr Vector2 shrubs[]{{198, 359}, {245, 351}, {195, 514}, {231, 779}, {271, 884}, {568, 890},
+                              {963, 890}, {1064, 817}, {1101, 675}, {1068, 396}, {1099, 360}, {520, 353}, {754, 346}, {789, 348}};
+    for (const auto shrub : shrubs) {
+        const float radius = 16 + float(int(shrub.x) % 14);
+        DrawCircleV(Vector2Add(shrub, {5, 7}), radius, {37, 56, 64, 255});
+        DrawCircleV(shrub, radius, {55, 87, 85, 255});
+        for (int i = 0; i < 7; ++i) {
+            const Vector2 offset = Vector2Rotate({radius * .55F, 0}, i * 2.4F);
+            DrawCircleV(Vector2Add(shrub, offset), radius * (.26F + .03F * (i % 3)),
+                        i % 2 == 0 ? Color{82, 110, 99, 255} : Color{66, 99, 93, 255});
+        }
+    }
+    planks(lounge, {106, 87, 93, 255});
+    planks(bedroom, {91, 81, 95, 255});
+    DrawRectangleRec(kitchen, {91, 107, 117, 255});
+    for (int x = 651; x < 978; x += 19) {
+        for (int y = 630; y < 826; y += 19) {
+            DrawRectangle(x + 1, y + 1, std::min(18, 977 - x), std::min(18, 825 - y),
+                          ((x - 651 + y - 630) / 19) % 2 ? Color{113, 132, 145, 255} : Color{98, 117, 132, 255});
+        }
+    }
+    rug({345, 479, 175, 109}, {115, 81, 103, 255}, {175, 120, 133, 255});
+    rug({495, 743, 56, 70}, {85, 94, 120, 255}, {125, 133, 157, 255});
+}
+
+void Level::draw_objects(float gullwing) const {
+    for (const auto& furnishing : furnishings()) furnishing.draw();
+    for (const Rectangle wall : walls) {
+        DrawRectangleRec({wall.x + 3, wall.y + 5, wall.width, wall.height}, {38, 39, 53, 255});
+        DrawRectangleRec(wall, {133, 131, 151, 255});
+        DrawRectangleLinesEx(wall, 2, {82, 85, 108, 255});
+    }
+    for (const Rectangle window : windows) {
+        DrawRectangleRec(window, {80, 125, 157, 255});
+        DrawRectangleLinesEx(window, 2, {138, 187, 220, 255});
+        for (int y = int(window.y) + 2; y < window.y + window.height; y += 20) {
+            DrawRectangle(int(window.x), y, int(window.width), 2, {190, 203, 219, 255});
+        }
+    }
+    for (const Rectangle railing : fence) {
+        DrawRectangleRec(railing, {89, 104, 117, 255});
+        const bool horizontal = railing.width > railing.height;
+        for (int i = 0; i < (horizontal ? railing.width : railing.height); i += 29) {
+            DrawRectangleRec({railing.x + (horizontal ? i : -1), railing.y + (horizontal ? -1 : i), 9, 9},
+                             {130, 136, 148, 255});
+        }
+    }
+    for (const auto& door : _doors) {
+        DrawRectanglePro({door._hinge.x, door._hinge.y, door._width, 10}, {0, 5}, door._angle * RAD2DEG, {138, 101, 96, 255});
+        const Vector2 knob = Vector2Add(door._hinge, Vector2Rotate({door._width - 7, 0}, door._angle));
+        DrawCircleV(knob, 3, {217, 195, 155, 255});
+    }
+    draw_car(gullwing);
 }
 
 }  // namespace thiefs_road::scene

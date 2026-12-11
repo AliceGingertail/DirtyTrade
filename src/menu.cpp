@@ -1,4 +1,4 @@
-#include "menu.hpp"
+#include "menu.h"
 
 #include <raylib.h>
 
@@ -20,9 +20,9 @@ constexpr Rectangle controls_row{664, 252, 272, 64};
 constexpr Rectangle lighting_row{664, 328, 272, 64};
 
 struct Building {
-    int x;
-    int width;
-    int height;
+    int _x;
+    int _width;
+    int _height;
 };
 
 constexpr std::array distant{
@@ -61,24 +61,24 @@ void draw_skyline(int height) {
 
     const int horizon = height - 31;
     for (const auto& building : distant) {
-        const int top = horizon - building.height;
-        DrawRectangle(building.x, top, building.width, building.height,
+        const int top = horizon - building._height;
+        DrawRectangle(building._x, top, building._width, building._height,
                       {32, 46, 67, 255});
-        DrawRectangle(building.x + building.width / 4, top - 8,
-                      building.width / 2, 8, {32, 46, 67, 255});
+        DrawRectangle(building._x + building._width / 4, top - 8,
+                      building._width / 2, 8, {32, 46, 67, 255});
     }
 
     for (const auto& building : foreground) {
-        const int top = height - building.height;
-        DrawRectangle(building.x, top, building.width, building.height, ink);
-        if (building.height > 100) {
-            DrawRectangle(building.x + 7, top - 7, building.width - 14, 7, ink);
-            DrawRectangle(building.x + building.width / 2, top - 19, 2, 14, ink);
+        const int top = height - building._height;
+        DrawRectangle(building._x, top, building._width, building._height, ink);
+        if (building._height > 100) {
+            DrawRectangle(building._x + 7, top - 7, building._width - 14, 7, ink);
+            DrawRectangle(building._x + building._width / 2, top - 19, 2, 14, ink);
         }
-        for (int column = 9; column < building.width - 6; column += 12) {
-            for (int row = 13; row < building.height - 8; row += 16) {
-                if ((building.x + column * 7 + row * 3) % 19 < 5) {
-                    DrawRectangle(building.x + column, top + row, 3, 5,
+        for (int column = 9; column < building._width - 6; column += 12) {
+            for (int row = 13; row < building._height - 8; row += 16) {
+                if ((building._x + column * 7 + row * 3) % 19 < 5) {
+                    DrawRectangle(building._x + column, top + row, 3, 5,
                                   {157, 130, 94, 255});
                 }
             }
@@ -107,7 +107,7 @@ bool Menu::update(Settings& settings, bool lighting_available) {
         const bool backwards = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
         const int count = lighting_available ? 4 : 3;
         const int offset = backwards ? count - 1 : 1;
-        focus_ = static_cast<Item>((static_cast<int>(focus_) + offset) % count);
+        _focus = static_cast<Item>((static_cast<int>(_focus) + offset) % count);
     }
 
     if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
@@ -115,25 +115,25 @@ bool Menu::update(Settings& settings, bool lighting_available) {
             return true;
         }
         if (hovered(camera_row)) {
-            focus_ = Item::camera;
-            settings.wide_view = !settings.wide_view;
+            _focus = Item::camera;
+            settings._wide_view = !settings._wide_view;
         }
         if (hovered(controls_row)) {
-            focus_ = Item::controls;
-            settings.show_controls = !settings.show_controls;
+            _focus = Item::controls;
+            settings._show_controls = !settings._show_controls;
         }
         if (lighting_available && hovered(lighting_row)) {
-            focus_ = Item::lighting;
-            settings.lighting = !settings.lighting;
+            _focus = Item::lighting;
+            settings._lighting = !settings._lighting;
         }
     }
 
     if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE)) {
-        switch (focus_) {
+        switch (_focus) {
             case Item::play: return true;
-            case Item::camera: settings.wide_view = !settings.wide_view; break;
-            case Item::controls: settings.show_controls = !settings.show_controls; break;
-            case Item::lighting: settings.lighting = !settings.lighting; break;
+            case Item::camera: settings._wide_view = !settings._wide_view; break;
+            case Item::controls: settings._show_controls = !settings._show_controls; break;
+            case Item::lighting: settings._lighting = !settings._lighting; break;
         }
     }
     return false;
@@ -148,7 +148,7 @@ void Menu::draw(const Settings& settings, bool has_started, bool lighting_availa
 
     const bool play_hovered = hovered(play_button);
     DrawRectangleRec(play_button, play_hovered ? paper : accent);
-    if (focus_ == Item::play) {
+    if (_focus == Item::play) {
         DrawRectangleLinesEx({32, 393, 278, 64}, 1, accent);
     }
     DrawText(has_started ? "RESUME" : "START GAME", 53, 417, 20, ink);
@@ -158,18 +158,18 @@ void Menu::draw(const Settings& settings, bool has_started, bool lighting_availa
     DrawLine(panel_x, 0, panel_x, height, border);
     DrawText("SETTINGS", 664, 105, 30, paper);
     DrawLine(664, 152, 936, 152, border);
-    draw_setting(camera_row, "CAMERA", settings.wide_view ? "WIDE" : "STANDARD",
-                 focus_ == Item::camera);
-    draw_setting(controls_row, "CONTROL HINTS", settings.show_controls ? "ON" : "OFF",
-                 focus_ == Item::controls);
-    const char* lighting_value = settings.lighting ? "ON" : "OFF";
+    draw_setting(camera_row, "CAMERA", settings._wide_view ? "WIDE" : "STANDARD",
+                 _focus == Item::camera);
+    draw_setting(controls_row, "CONTROL HINTS", settings._show_controls ? "ON" : "OFF",
+                 _focus == Item::controls);
+    const char* lighting_value = settings._lighting ? "ON" : "OFF";
     draw_setting(lighting_row, "LIGHTING", lighting_available ? lighting_value : "UNAVAILABLE",
-                 focus_ == Item::lighting);
+                 _focus == Item::lighting);
     DrawText("TAB  Select   /   ENTER  Confirm", 664, height - 42, 14, muted);
 }
 
 void Menu::reset_focus() {
-    focus_ = Item::play;
+    _focus = Item::play;
 }
 
 }  // namespace thiefs_road
