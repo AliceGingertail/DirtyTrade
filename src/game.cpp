@@ -22,8 +22,8 @@ void caption(const char* label, int y, int size, Color tint) {
     DrawText(label, x, y, size, tint);
 }
 
-void result_button(Rectangle bounds, const char* text, bool focused) {
-    const auto hover = CheckCollisionPointRec(GetMousePosition(), bounds);
+void result_button(Rectangle bounds, const char* text, bool focused, Vector2 mouse) {
+    const auto hover = CheckCollisionPointRec(mouse, bounds);
     DrawRectangleRec(bounds, hover || focused ? accent : Color{26, 42, 57, 255});
     DrawRectangleLinesEx(bounds, 1, focused ? accent : border);
     DrawText(text, int(bounds.x + (bounds.width - MeasureText(text, 18)) * .5F), int(bounds.y + 15),
@@ -33,7 +33,12 @@ void result_button(Rectangle bounds, const char* text, bool focused) {
 }  // namespace
 
 Game::Game() {
+#ifndef __EMSCRIPTEN__
+    SetConfigFlags(FLAG_WINDOW_RESIZABLE);
+#endif
     InitWindow(scene::width, scene::height, "Thief's Road");
+    if (!IsWindowReady()) return;
+    _viewport.emplace(scene::width, scene::height);
     if (!ready()) return;
     SetExitKey(KEY_NULL);
 #ifndef __EMSCRIPTEN__
@@ -45,14 +50,19 @@ Game::Game() {
 
 Game::~Game() {
     _lighting.reset();
-    if (ready()) CloseWindow();
+    _viewport.reset();
+    if (IsWindowReady()) CloseWindow();
 }
 
-bool Game::ready() const { return IsWindowReady(); }
+bool Game::ready() const { return _viewport && _viewport->ready(); }
 
 void Game::frame() {
-    update(std::clamp(GetFrameTime(), 0.F, .04F));
-    draw();
+#ifndef __EMSCRIPTEN__
+    if (IsKeyPressed(KEY_F11)) ToggleBorderlessWindowed();
+#endif
+    const Vector2 mouse = _viewport->to_canvas(GetMousePosition());
+    update(std::clamp(GetFrameTime(), 0.F, .04F), mouse);
+    draw(mouse);
 }
 
 void Game::reset() {
@@ -71,15 +81,15 @@ void Game::reset() {
     follow(1);
 }
 
-void Game::update(float seconds) {
+void Game::update(float seconds, Vector2 mouse) {
     const bool escape = IsKeyPressed(KEY_ESCAPE);
     const bool lighting_available = _lighting && _lighting->ready();
     switch (_phase) {
         case Phase::menu:
-            if (_menu.update(_settings, lighting_available)) reset();
+            if (_menu.update(_settings, lighting_available, mouse)) reset();
             break;
         case Phase::pause:
-            if (escape || _menu.update(_settings, lighting_available)) {
+            if (escape || _menu.update(_settings, lighting_available, mouse)) {
                 _phase = Phase::heist;
                 follow(1);
             }
@@ -120,7 +130,6 @@ void Game::update(float seconds) {
             }
             const bool click = IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
             const bool confirm = IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE);
-            const Vector2 mouse = GetMousePosition();
             if (escape || (confirm && _result_menu_selected) || (click && CheckCollisionPointRec(mouse, menu_button))) {
                 _phase = Phase::menu;
                 _menu.reset_focus();
@@ -188,16 +197,16 @@ void Game::finish(bool escaped) {
     _result_menu_selected = false;
 }
 
-void Game::draw() {
+void Game::draw(Vector2 mouse) {
     const bool front = _phase == Phase::menu || _phase == Phase::pause;
     const bool use_lighting = _settings._lighting && _lighting && _lighting->ready();
     if (!front && use_lighting) {
         _lighting->composite(_camera, _level.blocks(), _level.apertures(), _player, _guard, _bag.powered(Item::lamp), _bag.powered(Item::computer));
     }
-    BeginDrawing();
+    _viewport->begin();
     ClearBackground(ink);
     if (front) {
-        _menu.draw(_settings, _phase == Phase::pause, _lighting && _lighting->ready());
+        _menu.draw(_settings, _phase == Phase::pause, _lighting && _lighting->ready(), mouse);
     } else {
         BeginMode2D(_camera);
         _level.draw_floor();
@@ -209,11 +218,16 @@ void Game::draw() {
         EndMode2D();
         if (use_lighting) _lighting->apply();
         if (_phase == Phase::result) {
-            draw_results();
+            draw_results(mouse);
         } else {
             draw_hud();
         }
     }
+    _viewport->end();
+
+    BeginDrawing();
+    ClearBackground(ink);
+    _viewport->present();
     EndDrawing();
 }
 
@@ -244,15 +258,15 @@ void Game::draw_hud() const {
     }
 }
 
-void Game::draw_results() const {
+void Game::draw_results(Vector2 mouse) const {
     DrawRectangle(0, 0, scene::width, scene::height, Fade(ink, .55F));
     DrawRectangle(275, 163, 410, 295, {13, 23, 35, 255});
     DrawRectangleLines(275, 163, 410, 295, border);
     DrawText(_recovered ? "EXTRACTED" : "CAUGHT", 303, 196, 39, _recovered ? paper : alert);
     DrawText(TextFormat("Loot recovered: $%d", _result_value), 303, 256, 19, muted);
     DrawText(TextFormat("Session score: $%d", _score), 303, 283, 19, muted);
-    result_button(replay_button, "New run", !_result_menu_selected);
-    result_button(menu_button, "Main menu", _result_menu_selected);
+    result_button(replay_button, "New run", !_result_menu_selected, mouse);
+    result_button(menu_button, "Main menu", _result_menu_selected, mouse);
 }
 
 }  // namespace thiefs_road

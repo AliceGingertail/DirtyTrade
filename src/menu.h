@@ -1,5 +1,7 @@
 #pragma once
 
+#include <raylib.h>
+
 namespace thiefs_road {
 
 struct Settings {
@@ -10,8 +12,8 @@ struct Settings {
 
 class Menu final {
 public:
-    bool update(Settings& settings, bool lighting_available);
-    void draw(const Settings& settings, bool has_started, bool lighting_available) const;
+    bool update(Settings& settings, bool lighting_available, Vector2 mouse);
+    void draw(const Settings& settings, bool has_started, bool lighting_available, Vector2 mouse) const;
     void reset_focus();
 
 private:

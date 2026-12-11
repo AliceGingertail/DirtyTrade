@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/viewport.h"
 #include "entities/actors.h"
 #include "inventory.h"
 #include "lighting.h"
@@ -22,12 +23,12 @@ public:
 private:
     enum class Phase { menu, heist, pause, inventory, extracting, caught, result };
     void reset();
-    void update(float seconds);
+    void update(float seconds, Vector2 mouse);
     void update_heist(float seconds);
     void follow(float blend);
-    void draw();
+    void draw(Vector2 mouse);
     void draw_hud() const;
-    void draw_results() const;
+    void draw_results(Vector2 mouse) const;
     void finish(bool escaped);
 
     Menu _menu;
@@ -36,6 +37,7 @@ private:
     scene::Player _player;
     scene::Guard _guard;
     Inventory _bag;
+    std::optional<engine::Viewport> _viewport;
     std::optional<render::Lighting> _lighting;
     Camera2D _camera{{scene::width * .5F, scene::height * .5F}, scene::spawn, 0, 1.15F};
     Phase _phase{Phase::menu};

@@ -1,6 +1,6 @@
 #include "menu.h"
 
-#include <raylib.h>
+#include "scene.h"
 
 #include <array>
 
@@ -86,12 +86,8 @@ void draw_skyline(int height) {
     }
 }
 
-bool hovered(Rectangle bounds) {
-    return CheckCollisionPointRec(GetMousePosition(), bounds);
-}
-
-void draw_setting(Rectangle bounds, const char* label, const char* value, bool focused) {
-    const bool highlighted = focused || hovered(bounds);
+void draw_setting(Rectangle bounds, const char* label, const char* value, bool focused, Vector2 mouse) {
+    const bool highlighted = focused || CheckCollisionPointRec(mouse, bounds);
     DrawRectangleRec(bounds, highlighted ? Color{29, 48, 63, 255} : Color{22, 35, 50, 255});
     DrawRectangleLinesEx(bounds, 1, highlighted ? accent : border);
     DrawText(label, static_cast<int>(bounds.x) + 14, static_cast<int>(bounds.y) + 23, 18, paper);
@@ -102,7 +98,7 @@ void draw_setting(Rectangle bounds, const char* label, const char* value, bool f
 
 }  // namespace
 
-bool Menu::update(Settings& settings, bool lighting_available) {
+bool Menu::update(Settings& settings, bool lighting_available, Vector2 mouse) {
     if (IsKeyPressed(KEY_TAB)) {
         const bool backwards = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
         const int count = lighting_available ? 4 : 3;
@@ -111,18 +107,18 @@ bool Menu::update(Settings& settings, bool lighting_available) {
     }
 
     if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
-        if (hovered(play_button)) {
+        if (CheckCollisionPointRec(mouse, play_button)) {
             return true;
         }
-        if (hovered(camera_row)) {
+        if (CheckCollisionPointRec(mouse, camera_row)) {
             _focus = Item::camera;
             settings._wide_view = !settings._wide_view;
         }
-        if (hovered(controls_row)) {
+        if (CheckCollisionPointRec(mouse, controls_row)) {
             _focus = Item::controls;
             settings._show_controls = !settings._show_controls;
         }
-        if (lighting_available && hovered(lighting_row)) {
+        if (lighting_available && CheckCollisionPointRec(mouse, lighting_row)) {
             _focus = Item::lighting;
             settings._lighting = !settings._lighting;
         }
@@ -139,14 +135,13 @@ bool Menu::update(Settings& settings, bool lighting_available) {
     return false;
 }
 
-void Menu::draw(const Settings& settings, bool has_started, bool lighting_available) const {
-    const int height = GetScreenHeight();
-    draw_skyline(height);
+void Menu::draw(const Settings& settings, bool has_started, bool lighting_available, Vector2 mouse) const {
+    draw_skyline(scene::height);
     DrawRectangleGradientH(0, 225, 490, 232, Fade(ink, 0.61F), BLANK);
     DrawText("THIEF'S", 34, 237, 74, paper);
     DrawText("ROAD", 34, 308, 74, paper);
 
-    const bool play_hovered = hovered(play_button);
+    const bool play_hovered = CheckCollisionPointRec(mouse, play_button);
     DrawRectangleRec(play_button, play_hovered ? paper : accent);
     if (_focus == Item::play) {
         DrawRectangleLinesEx({32, 393, 278, 64}, 1, accent);
@@ -154,18 +149,21 @@ void Menu::draw(const Settings& settings, bool has_started, bool lighting_availa
     DrawText(has_started ? "RESUME" : "START GAME", 53, 417, 20, ink);
     DrawText(">", 271, 416, 21, ink);
 
-    DrawRectangle(panel_x, 0, GetScreenWidth() - panel_x, height, {15, 25, 38, 255});
-    DrawLine(panel_x, 0, panel_x, height, border);
+    DrawRectangle(panel_x, 0, scene::width - panel_x, scene::height, {15, 25, 38, 255});
+    DrawLine(panel_x, 0, panel_x, scene::height, border);
     DrawText("SETTINGS", 664, 105, 30, paper);
     DrawLine(664, 152, 936, 152, border);
     draw_setting(camera_row, "CAMERA", settings._wide_view ? "WIDE" : "STANDARD",
-                 _focus == Item::camera);
+                 _focus == Item::camera, mouse);
     draw_setting(controls_row, "CONTROL HINTS", settings._show_controls ? "ON" : "OFF",
-                 _focus == Item::controls);
+                 _focus == Item::controls, mouse);
     const char* lighting_value = settings._lighting ? "ON" : "OFF";
     draw_setting(lighting_row, "LIGHTING", lighting_available ? lighting_value : "UNAVAILABLE",
-                 _focus == Item::lighting);
-    DrawText("TAB  Select   /   ENTER  Confirm", 664, height - 42, 14, muted);
+                 _focus == Item::lighting, mouse);
+#ifndef __EMSCRIPTEN__
+    DrawText("F11  Fullscreen", 664, scene::height - 65, 14, muted);
+#endif
+    DrawText("TAB  Select   /   ENTER  Confirm", 664, scene::height - 42, 14, muted);
 }
 
 void Menu::reset_focus() {
