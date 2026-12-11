@@ -1,4 +1,5 @@
 #include "entities/residents.h"
+#include "engine/lighting.h"
 
 #include <raymath.h>
 
@@ -7,6 +8,8 @@
 #include <iostream>
 
 using thiefs_road::engine::Block;
+using thiefs_road::engine::Lighting;
+using thiefs_road::engine::PointLight;
 using thiefs_road::scene::WalkingResident;
 
 namespace {
@@ -87,4 +90,19 @@ int main() {
 
     for (int frame = 0; frame < 250; ++frame) (void)resident.update(tick, {});
     check(resident.attention() == Attention::routine, "The resident must return to the routine after losing the target.");
+
+    resident.reset();
+    const Vector2 last_seen = target(resident, 0, 70);
+    const Vector2 in_shade = target(resident, 0, 120);
+    const std::array lamp{PointLight{last_seen, WHITE, 70, 1}};
+    const auto observe = [&](Vector2 position) {
+        const auto exposed = Lighting::lit(position, {}, lamp, {}) ? std::optional{position} : std::nullopt;
+        return resident.update(tick, {}, exposed);
+    };
+    check(!observe(last_seen) && resident.attention() == Attention::chasing, "Light must expose the player to the resident.");
+    for (int frame = 0; frame < 60 && resident.attention() == Attention::chasing; ++frame) {
+        check(!observe(in_shade), "The resident must lose a player who enters the shade.");
+    }
+    check(resident.attention() == Attention::scanning && Vector2Distance(resident.position(), last_seen) < 5,
+          "The resident must stop and look around at the last seen position.");
 }

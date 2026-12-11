@@ -163,11 +163,13 @@ bool Lighting::ready() const { return IsRenderTextureValid(_mask); }
 bool Lighting::lit(Vector2 point, std::span<const Block> blocks,
                    std::span<const PointLight> lights, std::span<const ApertureLight> projected) {
     for (const auto& light : lights) {
-        if (!light._enabled || Vector2Distance(light._origin, point) >= light._reach * .57F) continue;
         const Vector2 offset = Vector2Subtract(point, light._origin);
-        if (light._half_angle < PI && Vector2LengthSqr(offset) > 0 &&
+        const float distance = Vector2Length(offset);
+        if (!light._enabled || distance >= light._reach * .57F) continue;
+        if (distance < .001F) return true;
+        if (light._half_angle < PI &&
             std::abs(std::remainder(std::atan2(offset.y, offset.x) - light._heading, 2 * PI)) >= light._half_angle) continue;
-        if (clear(light._origin, point, blocks, shadow)) return true;
+        if (nearest(light._origin, Vector2Scale(offset, 1 / distance), distance, blocks) >= distance - .1F) return true;
     }
     for (const auto& light : projected) {
         const Vector2 direction = Vector2Normalize(light._direction);

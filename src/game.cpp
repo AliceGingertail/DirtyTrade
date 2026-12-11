@@ -159,15 +159,15 @@ void Game::update_heist(float seconds) {
     _sleeper.update(seconds);
     const Vector2 position = _player.position();
     follow(1 - std::exp(-8 * seconds));
-    const std::optional<Vector2> target = _player.rolling() ? std::nullopt : std::optional{position};
+    _visible = !_player.rolling() &&
+        render::Lighting::lit(position, updated_blocks, _level.apertures(), _bag.powered(Item::lamp), _bag.powered(Item::computer));
+    const std::optional<Vector2> target = _visible ? std::optional{position} : std::nullopt;
     if (_resident.update(seconds, updated_blocks, target)) {
         _phase = Phase::caught;
         _elapsed = 0;
         _target.reset();
         return;
     }
-    _visible = !_player.rolling() &&
-        render::Lighting::lit(position, updated_blocks, _level.apertures(), _bag.powered(Item::lamp), _bag.powered(Item::computer));
     _at_car = !_player.rolling() && Vector2Distance(position, scene::spawn) <= 51;
     _target = !_player.rolling() && !_at_car ? _bag.nearby(position, updated_blocks) : std::nullopt;
     if (!IsKeyPressed(KEY_E)) return;

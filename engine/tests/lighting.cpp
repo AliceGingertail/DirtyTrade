@@ -18,6 +18,11 @@ void check(bool condition, const char* message) {
 }  // namespace
 
 int main() {
+    constexpr std::array lamp{PointLight{{0, 0}, WHITE, 120, 1}};
+    constexpr std::array furniture{Block{{-8, -8, 16, 16}}, Block{{25, -8, 8, 16}}};
+    check(Lighting::lit({-30, 0}, furniture, lamp, {}), "A lamp must light the space beside its own furniture.");
+    check(!Lighting::lit({45, 0}, furniture, lamp, {}), "Other furniture must still cast a shadow across the lamp's light.");
+
     constexpr std::array openings{
         Aperture{{0, -18}, {0, -9}, {-1, 0}},
         Aperture{{0, 9}, {0, 18}, {-1, 0}},
