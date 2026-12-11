@@ -5,7 +5,7 @@
 namespace thiefs_road::scene {
 namespace {
 
-constexpr Furniture furniture[]{
+const Furniture furniture[]{
     {Furnishing::sofa, {346, 413, 123, 58}, {83, 83, 109, 255}},
     {Furnishing::table, {374, 508, 84, 55}, {134, 94, 88, 255}},
     {Furnishing::desk, {854, 394, 107, 46}, {115, 98, 103, 255}},
@@ -25,12 +25,19 @@ constexpr Furniture furniture[]{
 
 std::span<const Furniture> furnishings() { return furniture; }
 
+Furniture::Furniture(Furnishing kind, Rectangle area, Color tint)
+    : SolidEntity({area.x, area.y}), _kind(kind), _size{area.width, area.height}, _tint(tint) {}
+
+engine::Block Furniture::collider() const {
+    return {{_position.x, _position.y, _size.x, _size.y}, engine::sight | engine::shadow};
+}
+
 void Furniture::draw() const {
     const auto box = [this](float x, float y, float w, float h, Color color) {
-        DrawRectangleRec({_area.x + x, _area.y + y, w, h}, color);
+        DrawRectangleRec({_position.x + x, _position.y + y, w, h}, color);
     };
-    const float w = _area.width;
-    const float h = _area.height;
+    const float w = _size.x;
+    const float h = _size.y;
     box(4, 7, w, h, Color{28, 27, 39, 255});
     box(0, 0, w, h, Color{36, 35, 45, 255});
     box(2, 2, w - 4, h - 4, _tint);
@@ -64,7 +71,7 @@ void Furniture::draw() const {
         case Furnishing::stove:
             for (float x : {.28F, .72F}) {
                 for (float y : {.28F, .72F}) {
-                    const Vector2 burner{_area.x + w * x, _area.y + h * y};
+                    const Vector2 burner{_position.x + w * x, _position.y + h * y};
                     DrawCircleV(burner, 6, {36, 40, 51, 255});
                     DrawCircleLinesV(burner, 4, {83, 89, 106, 255});
                 }
@@ -84,7 +91,7 @@ void Furniture::draw() const {
             box(w * .44F, h - 7, w * .12F, 3, {192, 171, 130, 255});
             break;
         case Furnishing::table:
-            DrawRectangleLinesEx({_area.x + 5, _area.y + 5, w - 10, h - 10}, 1, ColorBrightness(_tint, .14F));
+            DrawRectangleLinesEx({_position.x + 5, _position.y + 5, w - 10, h - 10}, 1, ColorBrightness(_tint, .14F));
             break;
         case Furnishing::chair:
             box(4, 4, w - 8, h - 8, ColorBrightness(_tint, .12F));

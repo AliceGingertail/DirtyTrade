@@ -17,6 +17,9 @@ FetchContent_Declare(raylib
 )
 FetchContent_MakeAvailable(raylib)
 
+include(CTest)
+add_subdirectory(engine)
+
 add_executable(thiefs-road
     src/main.cpp
     src/game.cpp
@@ -25,6 +28,7 @@ add_executable(thiefs-road
     src/menu.cpp
     src/scene.cpp
     src/entities/actors.cpp
+    src/entities/window.cpp
     src/furnitures/furniture.cpp
 )
 set_target_properties(thiefs-road PROPERTIES
@@ -32,7 +36,7 @@ set_target_properties(thiefs-road PROPERTIES
     CXX_STANDARD_REQUIRED YES
     CXX_EXTENSIONS NO
 )
-target_link_libraries(thiefs-road PRIVATE raylib)
+target_link_libraries(thiefs-road PRIVATE engine)
 
 if(EMSCRIPTEN)
     set_target_properties(thiefs-road PROPERTIES SUFFIX ".html")

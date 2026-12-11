@@ -144,7 +144,7 @@ void Game::update_heist(float seconds) {
     _player.update(input, IsKeyPressed(KEY_SPACE), seconds, _bag.weight(), _level.blocks());
     const Vector2 position = _player.position();
     const auto updated_blocks = _level.blocks();
-    const bool in_light = render::Lighting::lit(position, updated_blocks, _bag.powered(Item::lamp), _bag.powered(Item::computer));
+    const bool in_light = render::Lighting::lit(position, updated_blocks, _level.apertures(), _bag.powered(Item::lamp), _bag.powered(Item::computer));
     follow(1 - std::exp(-8 * seconds));
     if (_guard.update(seconds, _player, in_light, updated_blocks)) {
         _phase = Phase::caught;
@@ -192,7 +192,7 @@ void Game::draw() {
     const bool front = _phase == Phase::menu || _phase == Phase::pause;
     const bool use_lighting = _settings._lighting && _lighting && _lighting->ready();
     if (!front && use_lighting) {
-        _lighting->composite(_camera, _level.blocks(), _player, _guard, _bag.powered(Item::lamp), _bag.powered(Item::computer));
+        _lighting->composite(_camera, _level.blocks(), _level.apertures(), _player, _guard, _bag.powered(Item::lamp), _bag.powered(Item::computer));
     }
     BeginDrawing();
     ClearBackground(ink);

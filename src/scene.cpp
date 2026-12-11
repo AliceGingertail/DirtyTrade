@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace thiefs_road::scene {
 namespace {
@@ -14,19 +15,13 @@ constexpr Rectangle bedroom{322, 630, 317, 196};
 constexpr Rectangle kitchen{651, 630, 327, 196};
 constexpr Rectangle path{612, 253, 62, 138};
 constexpr Rectangle walls[]{
-    {310, 376, 302, 12}, {674, 376, 316, 12}, {310, 388, 12, 307}, {310, 759, 12, 67},
-    {978, 388, 12, 62}, {978, 514, 12, 312}, {310, 826, 680, 12}, {322, 618, 139, 12},
+    {310, 376, 302, 12}, {674, 376, 316, 12}, {310, 388, 12, 438},
+    {978, 388, 12, 438}, {310, 826, 680, 12}, {322, 618, 139, 12},
     {517, 618, 213, 12}, {808, 618, 170, 12}, {639, 630, 12, 196},
 };
-constexpr Rectangle windows[]{{310, 695, 12, 64}, {978, 450, 12, 64}};
 constexpr Rectangle fence[]{
     {144, 305, 462, 7}, {680, 305, 476, 7}, {144, 312, 7, 628}, {1149, 312, 7, 628}, {151, 933, 998, 7},
 };
-
-Vector2 local(Vector2 point, const Block& block) {
-    const Vector2 offset = Vector2Subtract(point, {block._area.x, block._area.y});
-    return block._angle == 0 ? offset : Vector2Rotate(offset, -block._angle);
-}
 
 void planks(Rectangle area, Color floor) {
     DrawRectangleRec(area, floor);
@@ -84,75 +79,57 @@ void draw_car(float lift) {
 
 }  // namespace
 
-std::array<Vector2, 4> corners(const Block& block) {
-    std::array<Vector2, 4> points{{{}, {block._area.width, 0}, {block._area.width, block._area.height}, {0, block._area.height}}};
-    for (Vector2& point : points) {
-        point = Vector2Add(Vector2Rotate(point, block._angle), {block._area.x, block._area.y});
+Level::Level() : _windows{{
+    {{777, 376, 84, 12}, {0, -1}},
+    {{978, 430, 12, 72}, {1, 0}},
+    {{978, 536, 12, 65}, {1, 0}},
+    {{310, 695, 12, 64}, {-1, 0}},
+    {{978, 701, 12, 67}, {1, 0}},
+    {{486, 826, 72, 12}, {0, 1}},
+    {{741, 826, 78, 12}, {0, 1}},
+}} {
+    constexpr unsigned fence_layers = engine::sight | engine::interaction;
+    _blocks.reserve(64);
+    _walls.reserve(std::size(walls) + _windows.size());
+    for (const Rectangle wall : walls) add_wall(wall);
+    auto aperture = _apertures.begin();
+    for (const auto& window : _windows) {
+        _blocks.push_back(window.collider());
+        aperture = std::ranges::copy(window.apertures(), aperture).out;
     }
-    return points;
-}
-
-bool overlaps(Vector2 point, float radius, const Block& block) {
-    const Vector2 offset = local(point, block);
-    return CheckCollisionCircleRec(offset, radius, {0, 0, block._area.width, block._area.height});
-}
-
-float trace(Vector2 point, Vector2 direction, float reach, const Block& block) {
-    const Vector2 origin = local(point, block);
-    const Vector2 ray = block._angle == 0 ? direction : Vector2Rotate(direction, -block._angle);
-    float entry = 0;
-    float exit = reach;
-    const auto slab = [&entry, &exit](float start, float delta, float edge) {
-        if (std::abs(delta) < .00001F) {
-            return start >= 0 && start <= edge;
-        }
-        const float first = -start / delta;
-        const float second = (edge - start) / delta;
-        const auto [low, high] = std::minmax(first, second);
-        entry = std::max(entry, low);
-        exit = std::min(exit, high);
-        return entry <= exit;
-    };
-    return slab(origin.x, ray.x, block._area.width) && slab(origin.y, ray.y, block._area.height) ? entry : reach;
-}
-
-bool clear(Vector2 from, Vector2 to, std::span<const Block> blocks, bool walls_only) {
-    const Vector2 offset = Vector2Subtract(to, from);
-    const float distance = Vector2Length(offset);
-    if (distance < .001F) {
-        return true;
-    }
-    const Vector2 ray = Vector2Scale(offset, 1 / distance);
-    return std::ranges::none_of(blocks, [&](const Block& block) {
-        return !(walls_only && block._surface == Surface::furniture) && trace(from, ray, distance, block) < distance - .1F;
-    });
-}
-
-Vector2 move(Vector2 point, Vector2 step, float radius, std::span<const Block> blocks) {
-    const auto open = [&](Vector2 candidate) {
-        return std::ranges::none_of(blocks, [&](const Block& block) { return overlaps(candidate, radius, block); });
-    };
-    if (const Vector2 horizontal{point.x + step.x, point.y}; open(horizontal)) {
-        point.x = horizontal.x;
-    }
-    if (const Vector2 vertical{point.x, point.y + step.y}; open(vertical)) {
-        point.y = vertical.y;
-    }
-    return point;
-}
-
-Level::Level() {
-    _blocks.reserve(48);
-    for (const Rectangle wall : walls) _blocks.push_back({wall, Surface::wall});
-    for (const Rectangle window : windows) _blocks.push_back({window, Surface::glass});
-    for (const Rectangle railing : fence) _blocks.push_back({railing, Surface::boundary});
+    for (const Rectangle railing : fence) _blocks.push_back({railing, fence_layers});
     for (const Rectangle edge : {Rectangle{0, 55, 1300, 20}, {0, 965, 1300, 20}, {0, 75, 20, 890}, {1280, 75, 20, 890}}) {
-        _blocks.push_back({edge, Surface::boundary});
+        _blocks.push_back({edge, fence_layers});
     }
-    for (const auto& furniture : furnishings()) _blocks.push_back({furniture._area, Surface::furniture});
-    _blocks.push_back({{556, 214, 124, 36}, Surface::furniture});
+    for (const auto& furniture : furnishings()) _blocks.push_back(furniture.collider());
+    _blocks.push_back({{556, 214, 124, 36}, engine::sight | engine::shadow});
     _static_count = _blocks.size();
     update_colliders();
+}
+
+void Level::add_wall(Rectangle wall) {
+    const bool horizontal = wall.width > wall.height;
+    std::vector<std::pair<float, float>> openings;
+    for (const auto& window : _windows) {
+        const Rectangle cut = GetCollisionRec(wall, window.frame());
+        if (cut.width > 0 && cut.height > 0) {
+            openings.emplace_back(horizontal ? cut.x : cut.y, horizontal ? cut.x + cut.width : cut.y + cut.height);
+        }
+    }
+    std::ranges::sort(openings);
+    float cursor = horizontal ? wall.x : wall.y;
+    const auto add_segment = [&](float end) {
+        if (end <= cursor) return;
+        const Rectangle segment = horizontal ? Rectangle{cursor, wall.y, end - cursor, wall.height}
+                                             : Rectangle{wall.x, cursor, wall.width, end - cursor};
+        _walls.push_back(segment);
+        _blocks.push_back({segment});
+    };
+    for (const auto& [start, end] : openings) {
+        add_segment(start);
+        cursor = std::max(cursor, end);
+    }
+    add_segment(horizontal ? wall.x + wall.width : wall.y + wall.height);
 }
 
 void Level::reset() {
@@ -174,7 +151,7 @@ void Level::update_colliders() {
     _blocks.resize(_static_count);
     for (const auto& door : _doors) {
         const Vector2 origin = Vector2Add(door._hinge, Vector2Rotate({0, -5}, door._angle));
-        _blocks.push_back({{origin.x, origin.y, door._width, 10}, Surface::wall, door._angle});
+        _blocks.push_back({{origin.x, origin.y, door._width, 10}, engine::sight | engine::interaction | engine::shadow, door._angle});
     }
 }
 
@@ -232,18 +209,12 @@ void Level::draw_floor() const {
 
 void Level::draw_objects(float gullwing) const {
     for (const auto& furnishing : furnishings()) furnishing.draw();
-    for (const Rectangle wall : walls) {
+    for (const Rectangle wall : _walls) {
         DrawRectangleRec({wall.x + 3, wall.y + 5, wall.width, wall.height}, {38, 39, 53, 255});
         DrawRectangleRec(wall, {133, 131, 151, 255});
         DrawRectangleLinesEx(wall, 2, {82, 85, 108, 255});
     }
-    for (const Rectangle window : windows) {
-        DrawRectangleRec(window, {80, 125, 157, 255});
-        DrawRectangleLinesEx(window, 2, {138, 187, 220, 255});
-        for (int y = int(window.y) + 2; y < window.y + window.height; y += 20) {
-            DrawRectangle(int(window.x), y, int(window.width), 2, {190, 203, 219, 255});
-        }
-    }
+    for (const auto& window : _windows) window.draw();
     for (const Rectangle railing : fence) {
         DrawRectangleRec(railing, {89, 104, 117, 255});
         const bool horizontal = railing.width > railing.height;
